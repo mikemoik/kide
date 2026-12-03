@@ -1,0 +1,3 @@
+# apt source lists copied in on prod (podman/conf/apt/README.md): local only,
+# they name internal mirrors.
+*.list

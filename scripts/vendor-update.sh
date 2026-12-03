@@ -40,7 +40,8 @@ fetch_tar() {
 }
 
 # go_vendor DIR — `go mod vendor` in DIR. Uses a local go if there is one,
-# else RHEL's own Go in a UBI9 container (the same Go the target builds with).
+# else Go 1.26 in the official golang container (the Go version the target
+# builds with: noble's golang-1.26-go).
 go_vendor() {
   if command -v go >/dev/null; then
     (cd "$1" && GOFLAGS=-mod=mod GOTOOLCHAIN=local go mod vendor)
@@ -54,13 +55,7 @@ go_vendor() {
     chmod -R u+w "$1/vendor"
   fi
 }
-go_image() {
-  docker build -q -t kide-go - >/dev/null <<'EOF'
-FROM registry.access.redhat.com/ubi9/ubi:latest
-RUN dnf -y install golang && dnf clean all
-EOF
-  echo kide-go
-}
+go_image() { echo docker.io/library/golang:1.26; }
 
 # the syntax repos (submodules of yazi-prebuilt) yazi's code previews are
 # highlighted with; official = Sublime Text's Packages (Python, C/C++, shell,

@@ -1,0 +1,6 @@
+# ruff + ty from the pip repo (os/ubu244: not built from vendor/, their
+# sources need Rust 1.92, noble has 1.91); installed by
+# podman/Containerfile.kide. ty: the release closest to (one day before) ruff
+# 0.15.11, the version vendor/ builds on RHEL.
+ruff==0.15.11
+ty==0.0.31

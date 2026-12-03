@@ -1,6 +1,6 @@
 -- Completion: blink.cmp (LSP, path, snippets via friendly-snippets, buffer;
 -- lazydev for lua), set up on the first InsertEnter/CmdlineEnter. Uses the
--- pure-Lua fuzzy matcher: the Rust one needs nightly Rust (not on RHEL).
+-- pure-Lua fuzzy matcher: the Rust one needs nightly Rust (not on Ubuntu).
 local util = require("misw.util")
 local M = {}
 

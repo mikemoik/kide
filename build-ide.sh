@@ -7,24 +7,33 @@
 # --no-build: refresh an existing install's plugins, nvim + yazi config,
 # launcher and bashrc only; nvim, the parsers and the tools are not rebuilt.
 #
-# Needs only the RHEL9 toolchain: gcc, make, cmake, python3, rust-toolset
-# (cargo), golang. The repo itself is never written to (it can be mounted
+# os/ubu244 (Ubuntu 24.04): ruff + ty, shfmt and debugpy are not built here:
+# ruff + ty come from pip (install-pytools.sh, the one step that needs the
+# network; their sources need Rust 1.92, noble has 1.91), shfmt and debugpy
+# (python3-debugpy) are Ubuntu packages.
+#
+# Needs only the Ubuntu toolchain: gcc, g++, make, cmake, python3, Rust >= 1.91
+# (rustc-1.91 + cargo-1.91) and Go >= 1.25 (golang-1.26-go), all from
+# noble-updates (main + universe); the versioned Rust and Go install to
+# /usr/lib/{rust-1.91,go-1.26}/bin, which the build puts first on PATH. The
+# repo itself is never written to (it can be mounted
 # read-only); intermediate files go to $KIDE_BUILD_DIR (default:
 # $TMPDIR/kide-build).
 #
 # Result:
 #   PREFIX/bin/nvim                   Neovim built from vendor/neovim
 #   PREFIX/bin/kide                   launcher: nvim + the bundled config and tools
-#   PREFIX/bin/{ruff,ty}              Python linter/formatter + type checker (LSP)
 #   PREFIX/bin/neocmakelsp            CMake LSP
-#   PREFIX/bin/shfmt                  shell formatter
 #   PREFIX/bin/{fzf,lazygit}          fuzzy finder, git TUI
 #   PREFIX/bin/{yazi,ya}              file manager + its CLI
 #   PREFIX/bin/fish                   fish shell (the container's shell; its
 #                                     functions and completions are built in),
 #                                     + fish_indent, fish_key_reader links
-#   PREFIX/bin/kide-python            python3 with the bundled debugpy (nvim-dap)
-#   PREFIX/lib/kreatos-ide/python     debugpy (pure Python)
+#   PREFIX/bin/kide-python            python3 for nvim-dap (debugpy: Ubuntu's
+#                                     python3-debugpy)
+#   PREFIX/bin/{fd,bat,lldb-dap}      links to Ubuntu's fdfind, batcat,
+#                                     lldb-dap-18 (the upstream names, which
+#                                     fgo, yazi and the config call)
 #   PREFIX/share/kreatos-ide/config   config/ (init.lua, lua/misw, …)
 #   PREFIX/share/kreatos-ide/yazi     yazi/ (yazi.toml: text opens in kide)
 #   PREFIX/share/kreatos-ide/fish     fish/ (config.fish + aliases: the IDE's
@@ -47,8 +56,13 @@ BUILD=$(realpath -m "${KIDE_BUILD_DIR:-${TMPDIR:-/tmp}/kide-build}")
 JOBS=${JOBS:-$(nproc)}
 SHARE=$PREFIX/share/kreatos-ide
 SITE=$SHARE/site
-# the build uses RHEL's cmake, not PREFIX/bin/cmake from an earlier install
+# the build uses Ubuntu's cmake, not PREFIX/bin/cmake from an earlier install
 PATH=$(tr : '\n' <<<"$PATH" | grep -vxF "$PREFIX/bin" | paste -sd:)
+# noble's versioned Rust 1.91 and Go 1.26 (the default rustc 1.75 and go 1.22
+# are too old)
+for dir in /usr/lib/go-1.26/bin /usr/lib/rust-1.91/bin; do
+  if [[ -d $dir ]]; then PATH=$dir:$PATH; fi
+done
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -142,42 +156,6 @@ cargo_build() {
   (cd "$TOOLS/$name" && CARGO_HOME="$TOOLS/cargo-home" cargo build --release --frozen "$@")
 }
 
-log "ruff + ty"
-# ruff_python_parser only uses bstr's plain byte-string methods; its default
-# `unicode` feature would need pregenerated binary DFA tables (stripped).
-# Without it bstr no longer depends on regex-automata, so that edge leaves
-# Cargo.lock too (cargo 1.92 insists, newer cargo would not).
-mkdir -p "$TOOLS/ruff"
-cp -a "$ROOT/vendor/tools/ruff/." "$TOOLS/ruff/"
-python3 - "$TOOLS/ruff" <<'PY'
-import sys
-root = sys.argv[1]
-patches = {
-    "Cargo.toml": (
-        'bstr = { version = "1.9.1" }',
-        'bstr = { version = "1.9.1", default-features = false, features = ["std"] }',
-    ),
-    "Cargo.lock": (
-        'name = "bstr"\nversion = "1.12.1"\n'
-        'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
-        'checksum = "63044e1ae8e69f3b5a92c736ca6269b8d12fa7efe39bf34ddb06d102cf0e2cab"\n'
-        'dependencies = [\n "memchr",\n "regex-automata",\n "serde",\n]',
-        'name = "bstr"\nversion = "1.12.1"\n'
-        'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
-        'checksum = "63044e1ae8e69f3b5a92c736ca6269b8d12fa7efe39bf34ddb06d102cf0e2cab"\n'
-        'dependencies = [\n "memchr",\n "serde",\n]',
-    ),
-}
-for rel, (old, new) in patches.items():
-    path = f"{root}/{rel}"
-    text = open(path).read()
-    if old not in text:
-        sys.exit(f"ruff bstr patch: expected text not found in {rel}")
-    open(path, "w").write(text.replace(old, new, 1))
-PY
-cargo_build ruff -p ruff -p ty
-install -m755 "$TOOLS/ruff/target/release/ruff" "$TOOLS/ruff/target/release/ty" "$PREFIX/bin/"
-
 log "neocmakelsp"
 # v0.11.0: the newest release that really builds with Rust 1.92 (v0.11.1 uses
 # `if let` guards despite declaring rust-version 1.89)
@@ -192,9 +170,6 @@ go_build() {
   (cd "$TOOLS/$name" && GOFLAGS='-mod=vendor -modcacherw' GOTOOLCHAIN=local GOPROXY=off \
     GOCACHE="$TOOLS/gocache" GOPATH="$TOOLS/gopath" go build -trimpath "$@" -o "$out" "$pkg")
 }
-
-log "shfmt"
-go_build shfmt "$PREFIX/bin/shfmt" ./cmd/shfmt
 
 log "fzf"
 go_build fzf "$PREFIX/bin/fzf" . -ldflags "-X main.version=$(awk '$1 == "fzf" { print substr($4, 2) }' "$ROOT/manifest/tools.tsv") -X main.revision=kide"
@@ -258,22 +233,21 @@ src/data/alg-rsa-encryption.der 06092a864886f70d0101010500
 EOF
 
 log "yazi"
-CRATES=$yazi_crates cargo_build yazi -p yazi-fm -p yazi-cli
+# yazi 26.1.22 declares rust-version 1.92.0; noble's newest is 1.91: built
+# with --ignore-rust-version (cargo then compiles it anyway).
+CRATES=$yazi_crates cargo_build yazi -p yazi-fm -p yazi-cli --ignore-rust-version
 install -m755 "$TOOLS/yazi/target/release/yazi" "$TOOLS/yazi/target/release/ya" "$PREFIX/bin/"
 
-# debugpy runs from its source tree (pure Python; the optional Cython
-# speedups are not built). nvim-dap-python starts it via kide-python.
-log "debugpy"
-PYLIB=$PREFIX/lib/kreatos-ide/python
-rm -rf "$PYLIB"
-mkdir -p "$PYLIB"
-cp -a "$ROOT/vendor/tools/debugpy/src/debugpy" "$PYLIB/"
+# nvim-dap-python starts the debugpy adapter via kide-python: Ubuntu's
+# /usr/bin/python3 with its python3-debugpy (the runtime image installs it),
+# also when a venv's python3 comes first on PATH (the debuggee's python is
+# picked separately).
+log "kide-python"
+rm -rf "$PREFIX/lib/kreatos-ide/python"
 cat >"$PREFIX/bin/kide-python" <<'WRAPPER'
 #!/bin/sh
-# python3 with the bundled debugpy importable
-lib=$(dirname "$(readlink -f "$0")")/../lib/kreatos-ide/python
-export PYTHONPATH="$lib${PYTHONPATH:+:$PYTHONPATH}"
-exec python3 "$@"
+# Ubuntu's python3 with its python3-debugpy, for nvim-dap's adapter
+exec /usr/bin/python3 "$@"
 WRAPPER
 chmod +x "$PREFIX/bin/kide-python"
 
@@ -304,6 +278,14 @@ export PATH="$bin:$PATH"
 exec "$bin/nvim" -u "$bin/../share/kreatos-ide/config/init.lua" "$@"
 EOF
 chmod +x "$PREFIX/bin/kide"
+
+# --- Ubuntu's renamed commands -----------------------------------------------
+# fd-find installs fdfind, bat batcat, lldb lldb-dap-18: PREFIX/bin gets the
+# upstream names (dangling until the packages are installed)
+log "links: fd, bat, lldb-dap"
+ln -sf /usr/bin/fdfind "$PREFIX/bin/fd"
+ln -sf /usr/bin/batcat "$PREFIX/bin/bat"
+ln -sf /usr/bin/lldb-dap-18 "$PREFIX/bin/lldb-dap"
 
 # --- PATH --------------------------------------------------------------------
 # PREFIX/bashrc puts PREFIX/bin at the front of PATH; the only change outside

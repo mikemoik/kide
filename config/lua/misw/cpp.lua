@@ -1,5 +1,6 @@
--- C/C++ and CMake (kide only). The tools come from RHEL9 itself:
--- clangd, clang-format, clang-tidy (clang-tools-extra), gdb, lldb-dap (lldb).
+-- C/C++ and CMake (kide only). The tools come from Ubuntu itself:
+-- clangd, clang-format, clang-tidy, gdb, lldb-dap (lldb's lldb-dap-18, linked
+-- as lldb-dap by build-ide.sh).
 -- Bundled here: neocmakelsp, clangd_extensions.nvim, cmake-tools.nvim,
 -- neotest + neotest-gtest (GoogleTest), neogen (Doxygen comments) and the
 -- cpp/cmake/make/doxygen parsers. LSP servers and debug adapters whose
@@ -27,7 +28,7 @@ function M.dap()
   local dap = require("dap")
   local configs = {}
   if vim.fn.executable("gdb") == 1 then
-    -- gdb >= 14 speaks DAP itself (RHEL9: gdb 16)
+    -- gdb >= 14 speaks DAP itself (noble: gdb 15)
     dap.adapters.gdb = {
       type = "executable",
       command = "gdb",

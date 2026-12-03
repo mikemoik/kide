@@ -1,16 +1,18 @@
 # kide
 
 kreatos Neovim setup, packaged to build **offline from source** on
-RHEL9. Everything the build needs is in this repo; the build never touches the
-network, and `vendor/` holds no binaries and no upstream `.git*` files (checked by
+Ubuntu 24.04 (noble; this is branch `os/ubu244`). Everything the build needs
+is in this repo; the build never touches the network (ruff and ty, which come
+from the pip repo, are the one exception: [install-pytools.sh](#ruff-and-ty-from-pip)), and `vendor/` holds no binaries and no upstream `.git*` files (checked by
 `scripts/check-sources.py`; the root `.gitignore` is the only one).
 
-The C/C++ build environment (RHEL toolchain and libraries, CMake 4,
-onnxruntime, ACE+TAO, OpenDDS, GDAL) is a separate repo, **ibn-dev**: a
+The C/C++ build environment (Ubuntu toolchain and libraries, CMake 4,
+onnxruntime, ACE+TAO, OpenDDS) is a separate repo, **ibn-dev** (branch
+`os/ubu244`): a
 podman image the kide image can be built on top of
 ([In a podman container](#in-a-podman-container)).
 
-## Install (on the RHEL9 box)
+## Install (on the Ubuntu box)
 
 The repo is hosted on GitLab as `kreatos/kide`. One call does
 everything:
@@ -18,16 +20,20 @@ everything:
     curl -fsSL https://gitlab.com/kreatos/kide/-/raw/main/install.sh \
       | KIDE_TARBALL=https://gitlab.com/kreatos/kide/-/archive/main/kide-main.tar.gz bash
 
-1. Installs the RHEL packages that are missing (asks for your sudo
-   password): the build toolchain (gcc, make, cmake, python3, rust-toolset,
-   golang), tar, git-core, tmux, fd-find, ripgrep, bat, and the
-   [C/C++ tools](#cc-development) kide uses from RHEL. All from the box's
-   configured dnf repos (install.sh adds no repos); fd-find, ripgrep and bat
-   are from EPEL, so EPEL must be enabled.
+1. Installs the Ubuntu packages that are missing (asks for your sudo
+   password): the build toolchain (gcc, g++, make, cmake, python3 + pip,
+   Rust 1.91 and Go 1.26), tar, git, tmux, fd-find, ripgrep, bat, shfmt,
+   python3-debugpy, and the [C/C++ tools](#cc-development) kide uses from
+   Ubuntu. All from the box's configured apt sources (install.sh adds none);
+   they must enable **universe**, and noble-updates for `rustc-1.91`,
+   `cargo-1.91` and `golang-1.26-go` (noble's default Rust 1.75 and Go 1.22
+   are too old).
 2. Downloads this repo as a tarball into a temp dir (removed afterwards).
 3. Builds and installs kreatos-ide offline into `~/.local/kreatos-ide`
    (`build-ide.sh`, ~5 min).
-4. Opens a new shell in which `kide` works. Every later shell finds it too.
+4. Installs ruff and ty from the pip repo into the same prefix
+   ([below](#ruff-and-ty-from-pip)).
+5. Opens a new shell in which `kide` works. Every later shell finds it too.
 
 `install.sh` holds no repo URL: piped from `curl` it downloads the tarball
 given in `KIDE_TARBALL` and stops with an error if it is not set (a checkout
@@ -47,6 +53,17 @@ nvim, the treesitter parsers and the tools stay as they are:
 
 (`./install.sh --no-build [PREFIX]` from a checkout.) A change to Neovim, the
 parser list or a tool still needs the full install.
+
+<a id="ruff-and-ty-from-pip"></a>
+**ruff and ty from pip.** Their sources need Rust 1.92, noble's newest is
+1.91, so they are not built: `install-pytools.sh PREFIX` installs the
+versions pinned in `manifest/pip-tools.txt` (ruff 0.15.11, ty 0.0.31) with
+`pip install --target PREFIX/lib/kreatos-ide/pytools` and links them into
+`PREFIX/bin`. pip uses its own config for the repo (`/etc/pip.conf`,
+`PIP_INDEX_URL`, …); further arguments go to pip (e.g.
+`./install-pytools.sh ~/.local/kreatos-ide --index-url URL --proxy URL`). It
+is the only step besides the package install that needs the network; rerun
+it alone to reinstall them.
 
 Everything is installed inside `PREFIX`. The only change outside it is
 one line `build-ide.sh` adds to `~/.bashrc` (once), sourcing
@@ -74,9 +91,9 @@ Arguments the same way, e.g. config-only update:
 
 ### Offline install from the tarball
 
-For a RHEL9 box without internet. The build itself never needs the network;
-only the repo tarball has to get there, and the RHEL packages have to come
-from somewhere.
+For an Ubuntu box without internet. The build itself never needs the
+network; only the repo tarball has to get there, the Ubuntu packages have to
+come from somewhere, and ruff + ty from a reachable pip repo.
 
 1. On any machine with internet, download the tarball (or use a copy someone
    gave you):
@@ -87,18 +104,19 @@ from somewhere.
    *Releases*), checked with the `.sha256` next to it
    (`sha256sum -c kide-<version>.tar.gz.sha256`); it unpacks to `kide-<version>/`.
 
-2. Copy it to the RHEL9 box (USB stick, `scp`, …).
-3. RHEL packages: `install.sh` installs the missing ones with `dnf`, which
-   needs a reachable repo — on an offline box the company mirror/Satellite or
-   a local repo from the RHEL9 DVD ISO. If none is reachable, get them
-   installed beforehand: `install.sh` only calls `dnf` for packages that are
-   missing, and stops if `dnf` fails. The full list:
+2. Copy it to the Ubuntu box (USB stick, `scp`, …).
+3. Ubuntu packages: `install.sh` installs the missing ones with `apt-get`,
+   which needs a reachable apt source — on an offline box the company
+   mirror. If none is reachable, get them installed beforehand: `install.sh`
+   only calls `apt-get` for packages that are missing, and stops if it fails.
+   The full list (main + universe, noble-updates):
 
-       sudo dnf install gcc make cmake python3 rust-toolset golang findutils diffutils tar \
-           git-core gcc-c++ clang-tools-extra gdb lldb file tmux fd-find ripgrep bat
+       sudo apt-get install gcc g++ make cmake python3 python3-pip rustc-1.91 cargo-1.91 \
+           golang-1.26-go findutils diffutils tar git openssh-client file clangd clang-format clang-tidy \
+           gdb lldb tmux fd-find ripgrep bat shfmt python3-debugpy
 
-   `fd-find`, `ripgrep` and `bat` come from EPEL, so the box needs EPEL enabled;
-   everything else is from the RHEL repos.
+   ruff + ty: `install.sh` runs `install-pytools.sh`, which needs the pip
+   repo ([above](#ruff-and-ty-from-pip)).
 
 4. Unpack and install (into `~/.local/kreatos-ide`, ~5 min; an argument picks
    another prefix, e.g. `./install.sh /opt/kide`):
@@ -108,7 +126,7 @@ from somewhere.
        ./install.sh
 
    From an unpacked tree `install.sh` skips the download and does the other
-   steps listed above (packages, build, new shell). The tree is only
+   steps listed above (packages, build, ruff + ty, new shell). The tree is only
    read; it can be deleted afterwards.
 
 Updating offline: bring over a new tarball, unpack it, and run `./install.sh`
@@ -117,11 +135,10 @@ Updating offline: bring over a new tarball, unpack it, and run `./install.sh`
 ### In a podman container
 
 No install on the host at all, only podman. The image
-(`podman/Containerfile.kide`) is built on top of a base image (default Rocky
-Linux 9, RHEL9-compatible; UBI9 lacks what the EPEL packages need): the IDE
-in `/opt/kide` and the few RHEL packages it uses, with fish. Built on top of
-**ibn-dev** (the build environment, separate repo:
-`--build-arg BASE=localhost/ibn-dev`), it is the complete environment;
+(`podman/Containerfile.kide`) is built on top of a base image (default
+`ubuntu:noble`): the IDE in `/opt/kide` and the few Ubuntu packages it uses,
+with fish. Built on top of **ibn-dev** (the build environment, separate repo,
+branch `os/ubu244`: `--build-arg BASE=localhost/ibn-dev`), it is the complete environment;
 built on the plain base, only the IDE.
 
 Details and limits: [podman/README.md](podman/README.md).
@@ -147,16 +164,20 @@ Two ways to give it the repo:
   (with the tree unpacked to `~/kide`).
   The directory is only read and can be deleted once the image is built.
 
-- **Straight from GitLab** (no tarball, no checkout; podman clones the repo
-  itself; public project only):
+Not straight from a git URL: the build needs the apt lists in
+`podman/conf/apt/` (git-ignored, see below), which only a local tree has —
+unless it is built on top of ibn-dev, which brings its own.
 
-      podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://gitlab.com/kreatos/kide.git
-
-  (the arg file is local, so the base image is given directly)
-
-Either way the `dnf install` steps in the Containerfile download packages
-(Rocky + EPEL repos), so the build needs internet or a mirror. For a box
-without either, see the end of this section.
+The `apt-get install` steps in the Containerfile download packages, and
+only from the apt lists you give it: copy the box's lists into
+`podman/conf/apt/` first (`cp /etc/apt/sources.list.d/*.list podman/conf/apt/`;
+they must enable main + universe, incl. noble-updates; the standard
+`archive.ubuntu.com` mirrors are never used, see
+[podman/conf/apt/README.md](podman/conf/apt/README.md)). Not needed on top
+of ibn-dev, which already has them. ruff + ty come from the pip repo
+(`PIP_INDEX_URL` in `podman/base.conf`, or ibn-dev's `/etc/pip.conf`); a
+proxy for both goes into `PROXY` there. For a box without a mirror, see the
+end of this section.
 
 Run it on your `~/workspace` (rootless podman, as your normal user — not
 `sudo podman` — so files kide writes stay yours).
@@ -184,7 +205,7 @@ By hand (`start.sh` also adds `-e TERM -e SSH_CONNECTION`):
 - `-v "$HOME/workspace:/workspace:Z"`: your `~/workspace` on the host (create it once: `mkdir -p ~/workspace`),
   mounted on `/workspace`, the container's working directory: kide and fish
   start there, whatever directory you start from. `:Z` relabels it for SELinux
-  (needed on RHEL). A file argument is relative to it (e.g.
+  (ignored where SELinux is off, as on Ubuntu). A file argument is relative to it (e.g.
   `kide myproject/src/main.py`). `~/workspace/.container/` holds the shells' hooks (in the container
   `/workspace/.container/`): at every shell start, bash and fish place the
   image's own hooks in `bash/` and `fish/` there (kide: `20-kide.sh`/`.fish`;
@@ -223,7 +244,7 @@ a file:
 
 ### Remote: kide over SSH from Windows (PuTTY)
 
-kide runs on the RHEL9 box (in the podman container, or a normal install);
+kide runs on the Ubuntu box (in the podman container, or a normal install);
 PuTTY on Windows is only the terminal. Nothing is installed on Windows except
 PuTTY (0.71 or newer, for 24-bit colour) and a font.
 
@@ -232,7 +253,7 @@ Saved Sessions → Save*):
 
 | PuTTY setting | Value | Why |
 |---|---|---|
-| *Session*: Host Name, Port | the RHEL box, `22`, *SSH* | |
+| *Session*: Host Name, Port | the Ubuntu box, `22`, *SSH* | |
 | *Connection → Data*: Terminal-type string | `xterm-256color` | kide's colours (default `xterm` gives a washed-out theme) |
 | *Connection*: Seconds between keepalives | `30` | idle sessions are not dropped by firewalls |
 | *Window → Translation*: Remote character set | `UTF-8` | icons and box drawing |
@@ -249,11 +270,11 @@ Remote command* it starts the kide container (fish):
 
     podman run --rm -it --http-proxy=false -e TERM -e SSH_CONNECTION --userns=keep-id:uid=1001,gid=1001 -v "$HOME/workspace:/workspace:Z" -v kide-data:/var/lib/kide kide
 
-The container mounts your `~/workspace` on the RHEL box (create it once:
+The container mounts your `~/workspace` on the Ubuntu box (create it once:
 `mkdir -p ~/workspace`) and starts fish there; `cd` to the project, `kide`
 opens it. Your own fish config: `*.fish` files of your own in `~/workspace/.container/fish/` ([hooks](#in-a-podman-container)). Leaving
 fish (`exit`) ends the container and the PuTTY session. Needs the `kide` image
-on the RHEL box ([In a podman container](#in-a-podman-container)). For a plain
+on the Ubuntu box ([In a podman container](#in-a-podman-container)). For a plain
 login shell instead (e.g. a normal install), clear the remote command in PuTTY
 and save.
 
@@ -296,7 +317,7 @@ that session; host, port and other settings stay. Not tested on Windows yet.
      reach a clipboard the container does not have (without it every yank
      shows `clipboard: No provider`).
 
-   As an alias in `~/.bashrc` on the RHEL box:
+   As an alias in `~/.bashrc` on the Ubuntu box:
 
        alias kide='podman run --rm -it --http-proxy=false -e TERM -e SSH_CONNECTION --userns=keep-id:uid=1001,gid=1001 -v "$HOME/workspace:/workspace:Z" -v kide-data:/var/lib/kide kide'
 
@@ -337,7 +358,7 @@ Selecting with Shift + drag copies only on Ctrl+Shift+C or Enter, unless
 1. Font as for PuTTY (step 1 above).
 2. Windows Terminal → Settings → *Open JSON file*; merge the three parts of
    `windows-terminal/kide.json` (`schemes`, `profiles.list`, `actions`) into
-   the lists of the same name, and replace `USER@RHEL-HOST`.
+   the lists of the same name, and replace `USER@UBUNTU-HOST`.
 3. SSH key: Windows' `ssh.exe` reads OpenSSH keys from `%USERPROFILE%\.ssh\`,
    not `.ppk`; export a PuTTY key once with PuTTYgen → *Conversions → Export
    OpenSSH key*.
@@ -349,7 +370,7 @@ drag still selects. Not tested on Windows yet.
 
 ### Persistent kide (survives SSH logout)
 
-If the RHEL box kills a user's processes at logout (systemd-logind
+If the Ubuntu box kills a user's processes at logout (systemd-logind
 `KillUserProcesses=yes`, or lingering is off), a container started from the
 SSH shell dies with it, and so does `tmux`. Two things fix that:
 
@@ -362,13 +383,13 @@ SSH shell dies with it, and so does `tmux`. Two things fix that:
   mode, so no tmux is needed. (kide bundles tmux, but a tmux server inside a
   container started from the SSH shell dies with it as well.)
 
-Needs podman 4.4 or newer for Quadlet (RHEL 9.2+; check `podman --version`)
+Needs podman 4.4 or newer for Quadlet (noble has 4.9; check `podman --version`)
 and the `kide` image built as **the same user** that runs it (rootless images
 belong to the user who built them).
 
 **Root needed?** Only for things an admin may have done already:
 
-- podman installed (`sudo dnf install podman`) and subuid/subgid ranges for
+- podman installed (`sudo apt-get install podman`) and subuid/subgid ranges for
   your user, which rootless podman needs anyway (normally created by
   `useradd`; check with `grep "$USER" /etc/subuid /etc/subgid`).
 - possibly linger (step 1), once: depending on the systemd version and site
@@ -379,7 +400,7 @@ Everything else (building the image, the unit file in your home,
 `systemctl --user`, attaching, detaching, restarting) runs as your normal
 user, without sudo.
 
-**Set it up once** (on the RHEL box, as your normal user):
+**Set it up once** (on the Ubuntu box, as your normal user):
 
 1. Let your user services run without a login session (linger):
 
@@ -430,7 +451,7 @@ user, without sudo.
 
     podman exec -it -e TERM kide kide --server /tmp/kide.sock --remote-ui
 
-As an alias in `~/.bashrc` on the RHEL box:
+As an alias in `~/.bashrc` on the Ubuntu box:
 
     alias kide-attach='podman exec -it -e TERM kide kide --server /tmp/kide.sock --remote-ui'
 
@@ -453,15 +474,16 @@ Maintenance:
 
 ### C/C++ development
 
-RHEL9 ships the heavy C/C++ tools itself, so they are **not** bundled; kide
+Ubuntu ships the heavy C/C++ tools itself, so they are **not** bundled; kide
 uses them when installed (and skips them otherwise). `install.sh` installs
-them: `gcc-c++ clang-tools-extra gdb lldb`.
+them: `g++ clangd clang-format clang-tidy gdb lldb`.
 
-- `clang-tools-extra`: clangd (LSP), clang-format (format on save),
-  clang-tidy (runs inside clangd)
-- `gdb` (16, speaks DAP itself) and `lldb` (`lldb-dap`): the two debug
-  adapters; gdb is the default (also for cmake-tools and neotest-gtest)
-- `cmake`, `make`, `gcc`/`gcc-toolset-*`, `clang`, `valgrind` as usual
+- `clangd` (LSP), `clang-format` (format on save), `clang-tidy` (runs inside
+  clangd); LLVM 18
+- `gdb` (15, speaks DAP itself) and `lldb` (Ubuntu's `lldb-dap-18`, linked
+  as `lldb-dap` into `PREFIX/bin`): the two debug adapters; gdb is the
+  default (also for cmake-tools and neotest-gtest)
+- `cmake`, `make`, `gcc`, `clang`, `valgrind` as usual
 
 Bundled for C/C++: neocmakelsp (CMake LSP), clangd_extensions.nvim,
 cmake-tools.nvim, neotest + neotest-gtest, neogen, and the cpp, cmake, make
@@ -483,9 +505,9 @@ into the project root, which is what clangd reads.
 <a id="cc-libraries"></a>
 #### C/C++ libraries
 
-The libraries C/C++ projects build against (RHEL's opencv, glew, glfw, Qt5,
-Python 3.12 with numpy and pybind11, and CMake 4, onnxruntime, ACE+TAO,
-OpenDDS and GDAL with GTiff built from source) are not part of kide: they are
+The libraries C/C++ projects build against (Ubuntu's opencv, glew, glfw,
+Qt5, GDAL/PROJ/GEOS, Python 3.12 with numpy and pybind11, and CMake 4,
+onnxruntime, ACE+TAO and OpenDDS built from source) are not part of kide: they are
 the **ibn-dev** build environment, a separate repo and podman image. Build
 kide on top of it (`--build-arg BASE=localhost/ibn-dev`, see
 [podman/README.md](podman/README.md#on-top-of-ibn-dev)) for the IDE and the
@@ -551,7 +573,7 @@ gets one setting, see below):
 - `yazi` + `ya` — file manager; text files (Enter, `o`) open in kide. `PREFIX/bashrc`
   sets `YAZI_CONFIG_HOME` to the bundled config (`yazi/yazi.toml`, installed
   to `PREFIX/share/kreatos-ide/yazi`), so a `~/.config/yazi` on the machine is
-  not used. Needs RHEL's `file` for
+  not used. Needs Ubuntu's `file` for
   file-type detection (`install.sh` installs it). Code previews are highlighted for the languages
   of Sublime Text's own packages (Python, C/C++, shell, Lua, JSON, YAML,
   Markdown, Makefile, HTML/JS/TS, Rust, Go, …) plus CMake, TOML and
@@ -590,19 +612,22 @@ gets one setting, see below):
   or by browsing.
 - `fzf` — fuzzy finder
 
-From packages, not built by kide (`install.sh` / the image install them):
+From Ubuntu packages, not built by kide (`install.sh` / the image install
+them; universe):
 
-- `tmux` — RHEL's; terminal multiplexer, `tm NAME` (fish) attaches to or
-  creates a session with a top/bottom split
-- `fd` — `fd-find` from EPEL; fast `find`, the snacks file pickers use it
-- `rg` — `ripgrep` from EPEL; `:grep` (`grepprg`) and the snacks grep pickers
-  use it
-- `bat` — from EPEL; syntax-highlighted file viewer (`cat` with colors); yazi's
-  search-jump preview renders through it
+- `tmux` — terminal multiplexer, `tm NAME` (fish) attaches to or creates a
+  session with a top/bottom split
+- `fd` — `fd-find` (Ubuntu calls it `fdfind`; `build-ide.sh` links `fd` to it
+  in `PREFIX/bin`); fast `find`, the snacks file pickers use it
+- `rg` — `ripgrep`; `:grep` (`grepprg`) and the snacks grep pickers use it
+- `bat` — (Ubuntu calls it `batcat`; linked as `bat` the same way);
+  syntax-highlighted file viewer (`cat` with colors); yazi's search-jump
+  preview renders through it
+- `shfmt` — shell formatter (format on save; Ubuntu's 3.8)
 
 ### TeX Live (LaTeX)
 
-Not in the image: RHEL9's `texlive` packages are TeX Live 2020. In the
+Not in the image: noble's `texlive` packages are TeX Live 2023. In the
 container, `install-texlive.sh` installs the current TeX Live into the
 workspace, `/workspace/opt/texlive` (host: `~/workspace/opt/texlive`), once,
 after the image is built. It needs no internet, only the TeX Live ISO, which
@@ -639,7 +664,7 @@ Then open a new shell: kide's fish hook puts
   `~/workspace/opt/texlive/bin/x86_64-linux`.
 - Reinstall or update to a newer release: remove `~/workspace/opt/texlive`
   and run the script with the new ISO.
-- The image has what the script needs (`perl`, `bsdtar`, both RHEL AppStream);
+- The image has what the script needs (`perl`, `bsdtar` from `libarchive-tools`);
   an image built before the script was added has to be rebuilt.
 
 ## Moving the repo to an on-prem GitLab
@@ -767,13 +792,13 @@ off TLS checks instead.
 | `vendor/neovim-deps` | its bundled deps as source trees (libuv, LuaJIT, luv, lpeg, unibilium, utf8proc, tree-sitter, bundled parsers), pinned + sha256-checked by Neovim's `cmake.deps/deps.txt` |
 | `vendor/plugins` | the plugins, plain source at pinned commits (`manifest/plugins.tsv`) |
 | `vendor/grammars` | treesitter grammar repos (`grammar.js` + generated `src/parser.c`) |
-| `vendor/tools` | LSP servers, formatters, debugger (`manifest/tools.tsv`): ruff + ty, neocmakelsp, shfmt, debugpy, fzf, lazygit, yazi, yazi-prebuilt (the syntax repos for yazi's previews); Go tools carry their modules in their own `vendor/` |
+| `vendor/tools` | tools built from source (`manifest/tools.tsv`): fish, neocmakelsp, fzf, lazygit, yazi, yazi-prebuilt (the syntax repos for yazi's previews); Go tools carry their modules in their own `vendor/` |
 | `vendor/crates` | the Rust crates of each cargo tool (`cargo vendor --locked`), plus the cargo source config |
 | `config` | the nvim config (kreatos `home/nvim`, adapted, see below) |
 | `yazi` | the yazi config bundled with kide (text files open in kide), with the `search-jump-legacy` and `fgo-legacy` plugins in `yazi/plugins/` (`init.lua` sets up fgo-legacy) |
 | `putty` | `kide.reg`: Windows PuTTY session with the kreatos colours ([PuTTY](#remote-kide-over-ssh-from-windows-putty)) |
 | `windows-terminal` | `kide.json`: the same session as a Windows Terminal profile, with OSC 52 clipboard ([Windows Terminal](#windows-terminal-instead-of-putty-windows-terminalkidejson)) |
-| `manifest/` | the pins; `parsers.lock.tsv` is generated from `parsers.txt`; `licenses.tsv` holds license facts the inventory cannot detect |
+| `manifest/` | the pins (`pip-tools.txt`: ruff + ty from pip); `parsers.lock.tsv` is generated from `parsers.txt`; `licenses.tsv` holds license facts the inventory cannot detect |
 | `VERSIONS` | every vendored component with upstream URL and commit/tag/sha256 |
 
 Binary files in upstream sources (images, test archives, wasm, the
@@ -788,9 +813,8 @@ lockfile; `scripts/prune-crates.py`). `VERSIONS` marks them.
 Build-time adjustments (applied to the build copy, the vendored tree stays
 untouched):
 
-- ruff/ty: bstr's `unicode` feature is switched off (ruff only uses its plain
-  byte-string methods; the feature needs pregenerated binary DFA tables), and
-  the matching `regex-automata` edge is dropped from Cargo.lock.
+- yazi declares Rust 1.92; noble's newest is 1.91, so it is built with
+  `cargo --ignore-rust-version` (builds and runs fine).
 - yazi: its compiled syntax set (`yazi-prebuilt/built/syntaxes`, binary) is
   regenerated by yazi-prebuilt's own `generate.rs` from the `.sublime-syntax`
   files in `vendor/tools/yazi-prebuilt/syntaxes` (official, cmake, toml,
@@ -801,10 +825,10 @@ untouched):
   yazi's SFTP code) are written from hex in `build-ide.sh`. Both go into a copy
   of the crate dir.
 
-Why the Rust crates are vendored: ruff and ty are Rust programs, and
-cargo normally downloads their library crates from crates.io at build time.
-RHEL ships the Rust toolchain but no crates (no `rust-*-devel` packages, not
-even in CRB), so every crate the build needs is in `vendor/crates` as source.
+Why the Rust crates are vendored: fish, yazi and neocmakelsp are Rust
+programs, and cargo normally downloads their library crates from crates.io at
+build time. The build never touches the network, so every crate it needs is
+in `vendor/crates` as source.
 
 ## Differences from the kreatos config
 
@@ -814,9 +838,10 @@ even in CRB), so every crate the build needs is in `vendor/crates` as source.
 - blink.cmp uses its pure-Lua fuzzy matcher (the Rust one needs nightly Rust).
 - Treesitter parsers are compiled by `build-ide.sh`; nvim-treesitter never
   installs anything.
-- nvim-dap-python starts the bundled debugpy through `kide-python` (python3
-  with the bundled debugpy on `PYTHONPATH`) instead of a system debugpy.
-- LSP servers: `ty`, `ruff`, `clangd` (from RHEL), `neocmake` (no `lua_ls`);
+- nvim-dap-python starts Ubuntu's debugpy (`python3-debugpy`) through
+  `kide-python` (`/usr/bin/python3`, so a venv's python3 first on PATH does
+  not hide it).
+- LSP servers: `ty`, `ruff` (from pip), `clangd` (from Ubuntu), `neocmake` (no `lua_ls`);
   no Lua formatter (no stylua). C/C++ additions: see above.
   Lua files still get treesitter highlighting, indent and folds. A server
   whose binary is missing is skipped.
@@ -832,16 +857,23 @@ even in CRB), so every crate the build needs is in `vendor/crates` as source.
 | C++ | parsers, neocmakelsp 0.11.0 (newest that builds with Rust 1.92), clangd_extensions, cmake-tools, neotest-gtest, neogen; config for RHEL's clangd/clang-format/gdb/lldb-dap | task 123 |
 | tools | fzf 0.74.4, lazygit 0.65.1, yazi 26.1.22 (newest that builds with Rust 1.92; later ones need 1.95) | in progress |
 | libs | moved to the ibn-dev repo (build environment) | task 126 |
+| ubu244 | Ubuntu 24.04 port (branch `os/ubu244`): Rust 1.91 + Go 1.26 from noble-updates; ruff + ty from pip, shfmt + debugpy from apt (their sources dropped from `vendor/`); image built on ibn-dev ubu244 and smoke-tested (2026-12-03) | done |
 
 ## Releasing
 
-1. Write `release-notes/v<version>.md` (optional: without it the release lists
-   the commit subjects since the previous tag), commit, push `main`.
-2. `git tag -a v<version> -m "kide <version>"` and `git push origin v<version>`.
+This branch (`os/ubu244`) is released with tags `ubu244-v<version>`:
 
-The GitHub Action `.github/workflows/release.yml` then creates the release
-"kide <version>" with those notes and the assets `kide-<version>.tar.gz`
-(`git archive` of the tag, the offline install tarball) + `.sha256`. No
+1. Write `release-notes/ubu244-v<version>.md` (optional: without it the
+   release lists the commit subjects since the previous `ubu244-v*` tag),
+   commit, push `os/ubu244`.
+2. `git tag -a ubu244-v<version> -m "kide ubu244 <version>"` and
+   `git push origin ubu244-v<version>`.
+
+The GitHub Action `.github/workflows/release.yml` (on this branch; tags
+`<os>-v*`, the tag must be on `os/<os>`) then creates the release
+"kide ubu244 <version>" with those notes and the assets
+`kide-ubu244-<version>.tar.gz` (`git archive` of the tag, the offline install
+tarball) + `.sha256`. No
 GitHub login needed locally, only the push. Re-pushing a moved tag replaces
 the notes and assets of the existing release.
 
@@ -850,7 +882,9 @@ the notes and assets of the existing release.
 1. Edit `manifest/` (Neovim tag, plugin commits, parser list).
 2. `scripts/vendor-update.sh` — the only step that downloads; needs curl, tar,
    sha256sum, git, cargo, Python >= 3.11, an nvim to resolve the parser list,
-   and Go (if not installed, RHEL's Go runs in a UBI9 container via docker).
+   and Go (if not installed, Go 1.26 runs in the official `golang:1.26`
+   container via docker). ruff + ty are not vendored: bump their pins in
+   `manifest/pip-tools.txt`.
 3. Review `git status` / `VERSIONS` and the regenerated "Third-party
    software" section below (a new component with an unrecognised license
    stops the vendor run until it is added to `manifest/licenses.tsv`), commit.
@@ -931,19 +965,6 @@ license. Generated from `VERSIONS` by `scripts/gen-inventory.py` (run by
 | gomod/lazygit/gopkg.in/yaml.v3 | <https://gopkg.in/yaml.v3> | `v3.0.1` | Apache-2.0 OR MIT |
 | gomod/lazygit/go.yaml.in/yaml/v3 | <https://go.yaml.in/yaml/v3> | `v3.0.5` | Apache-2.0 OR MIT |
 | gomod/lazygit/mvdan.cc/gofumpt | <https://mvdan.cc/gofumpt> | `v0.11.0` | BSD-3-Clause |
-| gomod/shfmt/github.com/creack/pty | <https://github.com/creack/pty> | `v1.1.24` | MIT |
-| gomod/shfmt/github.com/google/go-cmp | <https://github.com/google/go-cmp> | `v0.7.0` | BSD-3-Clause |
-| gomod/shfmt/github.com/google/renameio/v2 | <https://github.com/google/renameio/v2> | `v2.0.2` | Apache-2.0 |
-| gomod/shfmt/github.com/go-quicktest/qt | <https://github.com/go-quicktest/qt> | `v1.101.0` | MIT |
-| gomod/shfmt/github.com/kr/pretty | <https://github.com/kr/pretty> | `v0.3.1` | MIT |
-| gomod/shfmt/github.com/kr/text | <https://github.com/kr/text> | `v0.2.0` | MIT |
-| gomod/shfmt/github.com/rogpeppe/go-internal | <https://github.com/rogpeppe/go-internal> | `v1.14.1` | BSD-3-Clause |
-| gomod/shfmt/golang.org/x/mod | <https://golang.org/x/mod> | `v0.29.0` | BSD-3-Clause |
-| gomod/shfmt/golang.org/x/sync | <https://golang.org/x/sync> | `v0.17.0` | BSD-3-Clause |
-| gomod/shfmt/golang.org/x/sys | <https://golang.org/x/sys> | `v0.42.0` | BSD-3-Clause |
-| gomod/shfmt/golang.org/x/term | <https://golang.org/x/term> | `v0.41.0` | BSD-3-Clause |
-| gomod/shfmt/golang.org/x/tools | <https://golang.org/x/tools> | `v0.38.0` | BSD-3-Clause |
-| gomod/shfmt/mvdan.cc/editorconfig | <https://mvdan.cc/editorconfig> | `v0.3.0` | BSD-3-Clause |
 | grammar/tree-sitter-bash | <https://github.com/tree-sitter/tree-sitter-bash> | `a06c2e4415e9` | MIT |
 | grammar/tree-sitter-c | <https://github.com/tree-sitter/tree-sitter-c> | `ae19b676b13b` | MIT |
 | grammar/tree-sitter-cmake | <https://github.com/uyha/tree-sitter-cmake> | `c7b2a71e7f8e` | MIT |
@@ -1021,13 +1042,10 @@ license. Generated from `VERSIONS` by `scripts/gen-inventory.py` (run by
 | plugin/trouble.nvim | <https://github.com/folke/trouble.nvim> | `bd67efe408d4` | Apache-2.0 |
 | plugin/which-key.nvim | <https://github.com/folke/which-key.nvim> | `3aab2147e748` | Apache-2.0 |
 | plugin/yazi.nvim | <https://github.com/mikavilpas/yazi.nvim> | `d8bd4cc258fd` | MIT |
-| tool/debugpy | <https://pypi.org/project/debugpy> | `1.8.21` | MIT |
 | tool/fish | <https://github.com/fish-shell/fish-shell> | `4.9.3` | GPL-2.0 |
 | tool/fzf | <https://github.com/junegunn/fzf> | `v0.74.4` | MIT |
 | tool/lazygit | <https://github.com/jesseduffield/lazygit> | `v0.65.1` | MIT |
 | tool/neocmakelsp | <https://github.com/neocmakelsp/neocmakelsp> | `v0.11.0` | MIT |
-| tool/ruff | <https://github.com/astral-sh/ruff> | `0.15.11` | MIT |
-| tool/shfmt | <https://github.com/mvdan/sh> | `v3.13.1` | BSD-3-Clause |
 | tool/yazi | <https://github.com/sxyazi/yazi> | `v26.1.22` | MIT |
 | tool/yazi-prebuilt | <https://github.com/yazi-rs/prebuilt> | `2d52c0b8b399` | MIT |
 | tool/yazi-prebuilt/syntaxes/cmake | <https://github.com/zyxar/Sublime-CMakeLists.git> | `eb40ede56c2d` | MIT |
@@ -1445,501 +1463,6 @@ license. Generated from `VERSIONS` by `scripts/gen-inventory.py` (run by
 | zerovec-0.11.6 | Unicode-3.0 | yes |
 | zerovec-derive-0.11.3 | Unicode-3.0 | yes |
 | zmij-1.0.21 | MIT | yes |
-
-</details>
-
-<details><summary>Rust crates of ruff: 301 built, 187 manifest-only stubs (pinned by its Cargo.lock)</summary>
-
-| Crate | License | Built |
-|---|---|---|
-| adler2-2.0.1 | 0BSD OR MIT OR Apache-2.0 | yes |
-| aho-corasick-1.1.4 | Unlicense OR MIT | yes |
-| alloca-0.4.0 | MIT | no (stub) |
-| allocator-api2-0.2.21 | MIT OR Apache-2.0 | yes |
-| android_system_properties-0.1.5 | MIT OR Apache-2.0 | no (stub) |
-| anes-0.1.6 | MIT OR Apache-2.0 | no (stub) |
-| annotate-snippets-0.11.5 | MIT OR Apache-2.0 | yes |
-| anstream-0.6.21 | MIT OR Apache-2.0 | no (stub) |
-| anstream-1.0.0 | MIT OR Apache-2.0 | yes |
-| anstyle-1.0.14 | MIT OR Apache-2.0 | yes |
-| anstyle-lossy-1.1.4 | MIT OR Apache-2.0 | no (stub) |
-| anstyle-parse-0.2.7 | MIT OR Apache-2.0 | no (stub) |
-| anstyle-parse-1.0.0 | MIT OR Apache-2.0 | yes |
-| anstyle-query-1.1.4 | MIT OR Apache-2.0 | yes |
-| anstyle-svg-0.1.11 | MIT OR Apache-2.0 | no (stub) |
-| anstyle-wincon-3.0.10 | MIT OR Apache-2.0 | no (stub) |
-| anyhow-1.0.102 | MIT OR Apache-2.0 | yes |
-| approx-0.5.1 | Apache-2.0 | no (stub) |
-| arc-swap-1.9.1 | MIT OR Apache-2.0 | yes |
-| argfile-1.0.0 | MIT OR Apache-2.0 | yes |
-| arrayvec-0.7.6 | MIT OR Apache-2.0 | yes |
-| assert_fs-1.1.3 | MIT OR Apache-2.0 | no (stub) |
-| attribute-derive-0.10.3 | MIT OR Apache-2.0 | yes |
-| attribute-derive-macro-0.10.3 | MIT | yes |
-| autocfg-1.5.0 | Apache-2.0 OR MIT | yes |
-| bincode-2.0.1 | MIT | yes |
-| bincode_derive-2.0.1 | MIT | yes |
-| bitflags-1.3.2 | MIT OR Apache-2.0 | yes |
-| bitflags-2.11.0 | MIT OR Apache-2.0 | yes |
-| bit-set-0.8.0 | Apache-2.0 OR MIT | no (stub) |
-| bit-vec-0.8.0 | Apache-2.0 OR MIT | no (stub) |
-| bitvec-1.0.1 | MIT | yes |
-| block2-0.6.2 | MIT | no (stub) |
-| block-buffer-0.10.4 | MIT OR Apache-2.0 | no (stub) |
-| boxcar-0.2.14 | MIT | yes |
-| bstr-1.12.1 | MIT OR Apache-2.0 | yes |
-| bumpalo-3.19.0 | MIT OR Apache-2.0 | no (stub) |
-| byteorder-1.5.0 | Unlicense OR MIT | yes |
-| cachedir-0.3.1 | MIT | yes |
-| camino-1.2.2 | MIT OR Apache-2.0 | yes |
-| cast-0.3.0 | MIT OR Apache-2.0 | no (stub) |
-| castaway-0.2.4 | MIT | yes |
-| cc-1.2.38 | MIT OR Apache-2.0 | yes |
-| cfg_aliases-0.2.1 | MIT | yes |
-| cfg-if-1.0.3 | MIT OR Apache-2.0 | yes |
-| chacha20-0.10.0 | MIT OR Apache-2.0 | yes |
-| chrono-0.4.44 | MIT OR Apache-2.0 | yes |
-| ciborium-0.2.2 | Apache-2.0 | no (stub) |
-| ciborium-io-0.2.2 | Apache-2.0 | no (stub) |
-| ciborium-ll-0.2.2 | Apache-2.0 | no (stub) |
-| clap-4.6.0 | MIT OR Apache-2.0 | yes |
-| clap_builder-4.6.0 | MIT OR Apache-2.0 | yes |
-| clap_complete-4.5.58 | MIT OR Apache-2.0 | yes |
-| clap_complete_command-0.6.1 | MIT | yes |
-| clap_complete_nushell-4.5.8 | MIT OR Apache-2.0 | yes |
-| clap_derive-4.6.0 | MIT OR Apache-2.0 | yes |
-| clap_lex-1.0.0 | MIT OR Apache-2.0 | yes |
-| clearscreen-4.0.6 | Apache-2.0 OR MIT | yes |
-| codspeed-4.4.1 | MIT OR Apache-2.0 | no (stub) |
-| codspeed-criterion-compat-4.4.1 | MIT OR Apache-2.0 | no (stub) |
-| codspeed-criterion-compat-walltime-4.4.1 | Apache-2.0 OR MIT | no (stub) |
-| codspeed-divan-compat-4.4.1 | MIT OR Apache-2.0 | no (stub) |
-| codspeed-divan-compat-macros-4.4.1 | MIT OR Apache-2.0 | no (stub) |
-| codspeed-divan-compat-walltime-4.4.1 | MIT OR Apache-2.0 | no (stub) |
-| collection_literals-1.0.2 | MIT | yes |
-| colorchoice-1.0.4 | MIT OR Apache-2.0 | yes |
-| colored-2.2.0 | MPL-2.0 | no (stub) |
-| colored-3.1.1 | MPL-2.0 | yes |
-| compact_str-0.9.0 | MIT | yes |
-| condtype-1.3.0 | MIT OR Apache-2.0 | no (stub) |
-| console-0.16.1 | MIT | yes |
-| console_error_panic_hook-0.1.7 | Apache-2.0 OR MIT | no (stub) |
-| console_log-1.0.0 | MIT OR Apache-2.0 | no (stub) |
-| core-foundation-sys-0.8.7 | MIT OR Apache-2.0 | no (stub) |
-| countme-3.0.1 | MIT OR Apache-2.0 | yes |
-| cpufeatures-0.2.17 | MIT OR Apache-2.0 | no (stub) |
-| cpufeatures-0.3.0 | MIT OR Apache-2.0 | yes |
-| crc32fast-1.5.0 | MIT OR Apache-2.0 | yes |
-| criterion-0.8.2 | Apache-2.0 OR MIT | no (stub) |
-| criterion-plot-0.5.0 | MIT OR Apache-2.0 | no (stub) |
-| criterion-plot-0.8.2 | Apache-2.0 OR MIT | no (stub) |
-| crossbeam-0.8.4 | MIT OR Apache-2.0 | yes |
-| crossbeam-channel-0.5.15 | MIT OR Apache-2.0 | yes |
-| crossbeam-deque-0.8.6 | MIT OR Apache-2.0 | yes |
-| crossbeam-epoch-0.9.18 | MIT OR Apache-2.0 | yes |
-| crossbeam-queue-0.3.12 | MIT OR Apache-2.0 | yes |
-| crossbeam-utils-0.8.21 | MIT OR Apache-2.0 | yes |
-| crunchy-0.2.4 | MIT | no (stub) |
-| crypto-common-0.1.6 | MIT OR Apache-2.0 | no (stub) |
-| csv-1.4.0 | Unlicense OR MIT | no (stub) |
-| csv-core-0.1.12 | Unlicense OR MIT | no (stub) |
-| ctrlc-3.5.2 | MIT OR Apache-2.0 | yes |
-| darling-0.23.0 | MIT | yes |
-| darling_core-0.23.0 | MIT | yes |
-| darling_macro-0.23.0 | MIT | yes |
-| dashmap-6.1.0 | MIT | yes |
-| datatest-stable-0.3.3 | MIT OR Apache-2.0 | no (stub) |
-| derive-where-1.6.0 | MIT OR Apache-2.0 | yes |
-| diff-0.1.13 | MIT OR Apache-2.0 | no (stub) |
-| difflib-0.4.0 | MIT | no (stub) |
-| digest-0.10.7 | MIT OR Apache-2.0 | no (stub) |
-| dirs-6.0.0 | MIT OR Apache-2.0 | yes |
-| dirs-sys-0.5.0 | MIT OR Apache-2.0 | yes |
-| dispatch2-0.3.0 | Zlib OR Apache-2.0 OR MIT | no (stub) |
-| displaydoc-0.2.5 | MIT OR Apache-2.0 | yes |
-| divan-macros-0.1.17 | MIT OR Apache-2.0 | no (stub) |
-| doc-comment-0.3.3 | MIT | no (stub) |
-| drop_bomb-0.1.5 | MIT OR Apache-2.0 | yes |
-| dunce-1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | yes |
-| dyn-clone-1.0.20 | MIT OR Apache-2.0 | yes |
-| either-1.15.0 | MIT OR Apache-2.0 | yes |
-| encode_unicode-1.0.0 | Apache-2.0 OR MIT | no (stub) |
-| equivalent-1.0.2 | Apache-2.0 OR MIT | yes |
-| errno-0.3.14 | MIT OR Apache-2.0 | yes |
-| escape8259-0.5.3 | MIT | no (stub) |
-| escargot-0.5.15 | MIT OR Apache-2.0 | no (stub) |
-| etcetera-0.11.0 | MIT OR Apache-2.0 | yes |
-| fancy-regex-0.14.0 | MIT | no (stub) |
-| fastrand-2.3.0 | Apache-2.0 OR MIT | yes |
-| fern-0.7.1 | MIT | yes |
-| filetime-0.2.27 | MIT OR Apache-2.0 | yes |
-| find-msvc-tools-0.1.2 | MIT OR Apache-2.0 | yes |
-| flate2-1.1.2 | MIT OR Apache-2.0 | yes |
-| fnv-1.0.7 | Apache-2.0  OR  MIT | yes |
-| foldhash-0.1.5 | Zlib | yes |
-| form_urlencoded-1.2.2 | MIT OR Apache-2.0 | yes |
-| fs-err-3.3.0 | MIT OR Apache-2.0 | yes |
-| fsevent-sys-4.1.0 | MIT | no (stub) |
-| funty-2.0.0 | MIT | yes |
-| generic-array-0.14.7 | MIT | no (stub) |
-| getopts-0.2.24 | MIT OR Apache-2.0 | yes |
-| getrandom-0.2.16 | MIT OR Apache-2.0 | yes |
-| getrandom-0.3.4 | MIT OR Apache-2.0 | yes |
-| getrandom-0.4.2 | MIT OR Apache-2.0 | yes |
-| get-size2-0.7.4 | MIT OR Apache-2.0 | yes |
-| get-size-derive2-0.7.4 | MIT OR Apache-2.0 | yes |
-| glob-0.3.3 | MIT OR Apache-2.0 | yes |
-| globset-0.4.18 | Unlicense OR MIT | yes |
-| globwalk-0.9.1 | MIT | yes |
-| half-2.6.0 | MIT OR Apache-2.0 | no (stub) |
-| hashbrown-0.14.5 | MIT OR Apache-2.0 | yes |
-| hashbrown-0.15.5 | MIT OR Apache-2.0 | yes |
-| hashbrown-0.16.1 | MIT OR Apache-2.0 | yes |
-| hashlink-0.10.0 | MIT OR Apache-2.0 | yes |
-| heck-0.5.0 | MIT OR Apache-2.0 | yes |
-| hermit-abi-0.5.2 | MIT OR Apache-2.0 | no (stub) |
-| html-escape-0.2.13 | MIT | no (stub) |
-| iana-time-zone-0.1.64 | MIT OR Apache-2.0 | yes |
-| iana-time-zone-haiku-0.1.2 | MIT OR Apache-2.0 | no (stub) |
-| icu_collections-2.2.0 | Unicode-3.0 | yes |
-| icu_locale_core-2.2.0 | Unicode-3.0 | yes |
-| icu_normalizer-2.2.0 | Unicode-3.0 | yes |
-| icu_normalizer_data-2.2.0 | Unicode-3.0 | yes |
-| icu_properties-2.2.0 | Unicode-3.0 | yes |
-| icu_properties_data-2.2.0 | Unicode-3.0 | yes |
-| icu_provider-2.2.0 | Unicode-3.0 | yes |
-| id-arena-2.3.0 | MIT OR Apache-2.0 | no (stub) |
-| ident_case-1.0.1 | MIT OR Apache-2.0 | yes |
-| idna-1.1.0 | MIT OR Apache-2.0 | yes |
-| idna_adapter-1.2.1 | Apache-2.0 OR MIT | yes |
-| ignore-0.4.25 | Unlicense OR MIT | yes |
-| imara-diff-0.2.0 | Apache-2.0 | no (stub) |
-| imperative-1.0.7 | MIT OR Apache-2.0 | yes |
-| indexmap-2.13.1 | Apache-2.0 OR MIT | yes |
-| indicatif-0.18.4 | MIT | yes |
-| indoc-2.0.7 | MIT OR Apache-2.0 | no (stub) |
-| inotify-0.11.0 | ISC | yes |
-| inotify-sys-0.1.5 | ISC | yes |
-| insta-1.47.2 | Apache-2.0 | no (stub) |
-| insta-cmd-0.6.0 | Apache-2.0 | no (stub) |
-| interpolator-0.5.0 | MIT OR Apache-2.0 | yes |
-| intrusive-collections-0.9.7 | Apache-2.0 OR MIT | yes |
-| inventory-0.3.21 | MIT OR Apache-2.0 | yes |
-| is-macro-0.3.7 | Apache-2.0 | yes |
-| is-terminal-0.4.16 | MIT | no (stub) |
-| is_terminal_polyfill-1.70.1 | MIT OR Apache-2.0 | yes |
-| itertools-0.10.5 | MIT OR Apache-2.0 | no (stub) |
-| itertools-0.13.0 | MIT OR Apache-2.0 | yes |
-| itertools-0.14.0 | MIT OR Apache-2.0 | yes |
-| itoa-1.0.15 | MIT OR Apache-2.0 | yes |
-| jiff-0.2.23 | Unlicense OR MIT | yes |
-| jiff-static-0.2.23 | Unlicense OR MIT | yes |
-| jiff-tzdb-0.1.4 | Unlicense OR MIT | no (stub) |
-| jiff-tzdb-platform-0.1.3 | Unlicense OR MIT | no (stub) |
-| jobserver-0.1.34 | MIT OR Apache-2.0 | yes |
-| jod-thread-1.0.0 | MIT OR Apache-2.0 | yes |
-| js-sys-0.3.82 | MIT OR Apache-2.0 | no (stub) |
-| kqueue-1.1.1 | MIT | no (stub) |
-| kqueue-sys-1.0.4 | MIT | no (stub) |
-| lazy_static-1.5.0 | MIT OR Apache-2.0 | yes |
-| leb128fmt-0.1.0 | MIT OR Apache-2.0 | no (stub) |
-| libc-0.2.184 | MIT OR Apache-2.0 | yes |
-| libcst-1.8.6 | MIT AND (MIT AND PSF-2.0) | yes |
-| libcst_derive-1.8.6 | MIT | yes |
-| libmimalloc-sys-0.1.44 | MIT | no (stub) |
-| libredox-0.1.10 | MIT | no (stub) |
-| libtest-mimic-0.7.3 | MIT OR Apache-2.0 | no (stub) |
-| libtest-mimic-0.8.1 | MIT OR Apache-2.0 | no (stub) |
-| linux-raw-sys-0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | yes |
-| litemap-0.8.0 | Unicode-3.0 | yes |
-| lock_api-0.4.13 | MIT OR Apache-2.0 | yes |
-| log-0.4.29 | MIT OR Apache-2.0 | yes |
-| lsp-server-0.7.9 | MIT OR Apache-2.0 | yes |
-| lsp-types-0.95.1 | MIT | yes |
-| manyhow-0.11.4 | MIT OR Apache-2.0 | yes |
-| manyhow-macros-0.11.4 | MIT OR Apache-2.0 | yes |
-| markdown-1.0.0 | MIT | no (stub) |
-| matchers-0.2.0 | MIT | yes |
-| matchit-0.9.1 | MIT AND BSD-3-Clause | yes |
-| memchr-2.8.0 | Unlicense OR MIT | yes |
-| memoffset-0.9.1 | MIT | yes |
-| mimalloc-0.1.48 | MIT | no (stub) |
-| minicov-0.3.7 | Apache-2.0 OR MIT | no (stub) |
-| minimal-lexical-0.2.1 | MIT OR Apache-2.0 | yes |
-| miniz_oxide-0.8.9 | MIT OR Zlib OR Apache-2.0 | yes |
-| mio-1.0.4 | MIT | yes |
-| natord-1.0.9 | MIT | yes |
-| newtype-uuid-1.3.2 | MIT OR Apache-2.0 | yes |
-| nix-0.31.2 | MIT | yes |
-| nom-7.1.3 | MIT | yes |
-| normalize-line-endings-0.3.0 | Apache-2.0 | no (stub) |
-| notify-8.2.0 | CC0-1.0 | yes |
-| notify-types-2.0.0 | MIT OR Apache-2.0 | yes |
-| nu-ansi-term-0.50.1 | MIT | yes |
-| num_cpus-1.17.0 | MIT OR Apache-2.0 | no (stub) |
-| num-traits-0.2.19 | MIT OR Apache-2.0 | yes |
-| objc2-0.6.3 | MIT | no (stub) |
-| objc2-encode-4.1.0 | MIT | no (stub) |
-| once_cell-1.21.3 | MIT OR Apache-2.0 | yes |
-| once_cell_polyfill-1.70.1 | MIT OR Apache-2.0 | no (stub) |
-| oorandom-11.1.5 | MIT | no (stub) |
-| option-ext-0.2.0 | MPL-2.0 | yes |
-| ordermap-1.1.0 | Apache-2.0 OR MIT | yes |
-| os_pipe-1.2.2 | MIT | no (stub) |
-| os_str_bytes-7.1.1 | MIT OR Apache-2.0 | yes |
-| page_size-0.6.0 | MIT OR Apache-2.0 | no (stub) |
-| parking_lot-0.12.4 | MIT OR Apache-2.0 | yes |
-| parking_lot_core-0.9.11 | MIT OR Apache-2.0 | yes |
-| paste-1.0.15 | MIT OR Apache-2.0 | yes |
-| path-absolutize-3.1.1 | MIT | yes |
-| path-dedot-3.1.1 | MIT | yes |
-| pathdiff-0.2.3 | MIT OR Apache-2.0 | yes |
-| path-slash-0.2.1 | MIT | yes |
-| peg-0.8.5 | MIT | yes |
-| peg-macros-0.8.5 | MIT | yes |
-| peg-runtime-0.8.5 | MIT | yes |
-| pep440_rs-0.7.3 | Apache-2.0 OR BSD-2-Clause | yes |
-| pep508_rs-0.9.2 | Apache-2.0 OR BSD-2-Clause | yes |
-| percent-encoding-2.3.2 | MIT OR Apache-2.0 | yes |
-| pest-2.8.2 | MIT OR Apache-2.0 | no (stub) |
-| pest_derive-2.8.2 | MIT OR Apache-2.0 | no (stub) |
-| pest_generator-2.8.2 | MIT OR Apache-2.0 | no (stub) |
-| pest_meta-2.8.2 | MIT OR Apache-2.0 | no (stub) |
-| phf-0.11.3 | MIT | yes |
-| phf-0.13.1 | MIT | yes |
-| phf_codegen-0.11.3 | MIT | yes |
-| phf_generator-0.11.3 | MIT | yes |
-| phf_shared-0.11.3 | MIT | yes |
-| phf_shared-0.13.1 | MIT | yes |
-| pin-project-lite-0.2.16 | Apache-2.0 OR MIT | yes |
-| pkg-config-0.3.32 | MIT OR Apache-2.0 | yes |
-| portable-atomic-1.13.1 | Apache-2.0 OR MIT | yes |
-| portable-atomic-util-0.2.4 | Apache-2.0 OR MIT | no (stub) |
-| potential_utf-0.1.3 | Unicode-3.0 | yes |
-| ppv-lite86-0.2.21 | MIT OR Apache-2.0 | yes |
-| predicates-3.1.3 | MIT OR Apache-2.0 | no (stub) |
-| predicates-core-1.0.9 | MIT OR Apache-2.0 | no (stub) |
-| predicates-tree-1.0.12 | MIT OR Apache-2.0 | no (stub) |
-| pretty_assertions-1.4.1 | MIT OR Apache-2.0 | no (stub) |
-| prettyplease-0.2.37 | MIT OR Apache-2.0 | no (stub) |
-| proc-macro2-1.0.106 | MIT OR Apache-2.0 | yes |
-| proc-macro-crate-3.4.0 | MIT OR Apache-2.0 | no (stub) |
-| proc-macro-utils-0.10.0 | MIT OR Apache-2.0 | yes |
-| pyproject-toml-0.13.7 | MIT | yes |
-| quickcheck-1.1.0 | Unlicense OR MIT | no (stub) |
-| quickcheck_macros-1.2.0 | Unlicense OR MIT | no (stub) |
-| quick-junit-0.6.0 | Apache-2.0 OR MIT | yes |
-| quick-xml-0.38.4 | MIT | yes |
-| quote-1.0.45 | MIT OR Apache-2.0 | yes |
-| quote-use-0.8.4 | MIT | yes |
-| quote-use-macros-0.8.4 | MIT | yes |
-| radium-0.7.0 | MIT | yes |
-| rand-0.10.1 | MIT OR Apache-2.0 | yes |
-| rand-0.8.5 | MIT OR Apache-2.0 | yes |
-| rand_chacha-0.3.1 | MIT OR Apache-2.0 | yes |
-| rand_core-0.10.0 | MIT OR Apache-2.0 | yes |
-| rand_core-0.6.4 | MIT OR Apache-2.0 | yes |
-| rayon-1.11.0 | MIT OR Apache-2.0 | yes |
-| rayon-core-1.13.0 | MIT OR Apache-2.0 | yes |
-| redox_syscall-0.5.17 | MIT | no (stub) |
-| redox_users-0.5.2 | MIT | no (stub) |
-| ref-cast-1.0.25 | MIT OR Apache-2.0 | yes |
-| ref-cast-impl-1.0.25 | MIT OR Apache-2.0 | yes |
-| r-efi-5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | no (stub) |
-| r-efi-6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | no (stub) |
-| regex-1.12.3 | MIT OR Apache-2.0 | yes |
-| regex-automata-0.4.14 | MIT OR Apache-2.0 | yes |
-| regex-lite-0.1.7 | MIT OR Apache-2.0 | no (stub) |
-| regex-syntax-0.8.10 | MIT OR Apache-2.0 | yes |
-| ron-0.12.0 | MIT OR Apache-2.0 | no (stub) |
-| rustc-hash-2.1.2 | Apache-2.0 OR MIT | yes |
-| rustc-stable-hash-0.1.2 | Apache-2.0 OR MIT | no (stub) |
-| rustix-1.1.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | yes |
-| rust-stemmers-1.2.0 | MIT OR BSD-3-Clause | yes |
-| rustversion-1.0.22 | MIT OR Apache-2.0 | yes |
-| ryu-1.0.20 | Apache-2.0 OR BSL-1.0 | yes |
-| salsa-0.26.1 | Apache-2.0 OR MIT | yes |
-| salsa-macro-rules-0.26.1 | Apache-2.0 OR MIT | yes |
-| salsa-macros-0.26.1 | Apache-2.0 OR MIT | yes |
-| same-file-1.0.6 | Unlicense OR MIT | yes |
-| schemars-1.2.1 | MIT | yes |
-| schemars_derive-1.2.1 | MIT | yes |
-| scopeguard-1.2.0 | MIT OR Apache-2.0 | yes |
-| seahash-4.1.0 | MIT | yes |
-| semver-1.0.27 | MIT OR Apache-2.0 | no (stub) |
-| serde-1.0.228 | MIT OR Apache-2.0 | yes |
-| serde_core-1.0.228 | MIT OR Apache-2.0 | yes |
-| serde_derive-1.0.228 | MIT OR Apache-2.0 | yes |
-| serde_derive_internals-0.29.1 | MIT OR Apache-2.0 | yes |
-| serde_json-1.0.149 | MIT OR Apache-2.0 | yes |
-| serde_repr-0.1.20 | MIT OR Apache-2.0 | yes |
-| serde_spanned-1.1.1 | MIT OR Apache-2.0 | yes |
-| serde_test-1.0.177 | MIT OR Apache-2.0 | no (stub) |
-| serde-wasm-bindgen-0.6.5 | MIT | no (stub) |
-| serde_with-3.18.0 | MIT OR Apache-2.0 | yes |
-| serde_with_macros-3.18.0 | MIT OR Apache-2.0 | yes |
-| sha2-0.10.9 | MIT OR Apache-2.0 | no (stub) |
-| sharded-slab-0.1.7 | MIT | yes |
-| shellexpand-3.1.2 | MIT OR Apache-2.0 | yes |
-| shlex-1.3.0 | MIT OR Apache-2.0 | yes |
-| similar-2.7.0 | Apache-2.0 | no (stub) |
-| similar-3.1.0 | Apache-2.0 | yes |
-| siphasher-1.0.1 | MIT OR Apache-2.0 | yes |
-| smallvec-1.15.1 | MIT OR Apache-2.0 | yes |
-| snapbox-1.0.0 | MIT OR Apache-2.0 | no (stub) |
-| snapbox-macros-1.0.0 | MIT OR Apache-2.0 | no (stub) |
-| stable_deref_trait-1.2.0 | MIT OR Apache-2.0 | yes |
-| static_assertions-1.1.0 | MIT OR Apache-2.0 | yes |
-| statrs-0.18.0 | MIT | no (stub) |
-| strip-ansi-escapes-0.2.1 | Apache-2.0 OR MIT | yes |
-| strsim-0.11.1 | MIT | yes |
-| strum-0.28.0 | MIT | yes |
-| strum_macros-0.28.0 | MIT | yes |
-| supports-hyperlinks-3.2.0 | Apache-2.0 | yes |
-| syn-2.0.117 | MIT OR Apache-2.0 | yes |
-| synstructure-0.13.2 | MIT | yes |
-| tap-1.0.1 | MIT | yes |
-| tempfile-3.27.0 | MIT OR Apache-2.0 | yes |
-| termcolor-1.4.1 | Unlicense OR MIT | no (stub) |
-| terminal_size-0.4.3 | MIT OR Apache-2.0 | yes |
-| terminfo-0.9.0 | WTFPL | yes |
-| termtree-0.5.1 | MIT | no (stub) |
-| test-case-3.3.1 | MIT | no (stub) |
-| test-case-core-3.3.1 | MIT | no (stub) |
-| test-case-macros-3.3.1 | MIT | no (stub) |
-| thin-vec-0.2.14 | MIT OR Apache-2.0 | yes |
-| thiserror-1.0.69 | MIT OR Apache-2.0 | yes |
-| thiserror-2.0.18 | MIT OR Apache-2.0 | yes |
-| thiserror-impl-1.0.69 | MIT OR Apache-2.0 | yes |
-| thiserror-impl-2.0.18 | MIT OR Apache-2.0 | yes |
-| thread_local-1.1.9 | MIT OR Apache-2.0 | yes |
-| threadpool-1.8.1 | MIT OR Apache-2.0 | no (stub) |
-| tikv-jemallocator-0.6.1 | MIT OR Apache-2.0 | yes |
-| tikv-jemalloc-sys-0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7 | MIT OR Apache-2.0 | yes |
-| tinystr-0.8.3 | Unicode-3.0 | yes |
-| tinytemplate-1.2.1 | Apache-2.0 OR MIT | no (stub) |
-| tinyvec-1.10.0 | Zlib OR Apache-2.0 OR MIT | yes |
-| tinyvec_macros-0.1.1 | MIT OR Apache-2.0 OR Zlib | yes |
-| toml-0.9.12+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| toml-1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| toml_datetime-0.7.5+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| toml_datetime-1.1.1+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| toml_edit-0.23.6 | MIT OR Apache-2.0 | no (stub) |
-| toml_parser-1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| toml_writer-1.1.1+spec-1.1.0 | MIT OR Apache-2.0 | yes |
-| tracing-0.1.44 | MIT | yes |
-| tracing-attributes-0.1.31 | MIT | yes |
-| tracing-core-0.1.36 | MIT | yes |
-| tracing-flame-0.2.0 | MIT | yes |
-| tracing-indicatif-0.3.14 | MIT | no (stub) |
-| tracing-log-0.2.0 | MIT | yes |
-| tracing-subscriber-0.3.23 | MIT | yes |
-| tryfn-1.0.0 | MIT OR Apache-2.0 | no (stub) |
-| typed-arena-2.0.2 | MIT | yes |
-| typeid-1.0.3 | MIT OR Apache-2.0 | no (stub) |
-| typenum-1.18.0 | MIT OR Apache-2.0 | no (stub) |
-| ucd-trie-0.1.7 | MIT OR Apache-2.0 | no (stub) |
-| unicode-id-0.3.6 | MIT OR Apache-2.0 | no (stub) |
-| unicode-ident-1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | yes |
-| unicode_names2-1.3.0 | (MIT OR Apache-2.0) AND Unicode-DFS-2016 | yes |
-| unicode_names2_generator-1.3.0 | MIT OR Apache-2.0 | yes |
-| unicode-normalization-0.1.24 | MIT OR Apache-2.0 | yes |
-| unicode-width-0.2.2 | MIT OR Apache-2.0 | yes |
-| unicode-xid-0.2.6 | MIT OR Apache-2.0 | no (stub) |
-| unit-prefix-0.5.1 | MIT | yes |
-| unscanny-0.1.0 | MIT OR Apache-2.0 | yes |
-| unty-0.0.4 | MIT OR Apache-2.0 | yes |
-| url-2.5.8 | MIT OR Apache-2.0 | yes |
-| urlencoding-2.1.3 | MIT | yes |
-| utf8_iter-1.0.4 | Apache-2.0 OR MIT | yes |
-| utf8parse-0.2.2 | Apache-2.0 OR MIT | yes |
-| utf8-width-0.1.7 | MIT | no (stub) |
-| uuid-1.23.0 | Apache-2.0 OR MIT | yes |
-| valuable-0.1.1 | MIT | no (stub) |
-| version_check-0.9.5 | MIT OR Apache-2.0 | no (stub) |
-| version-ranges-0.1.1 | MPL-2.0 | yes |
-| virtue-0.0.18 | MIT | yes |
-| vt100-0.16.2 | MIT | yes |
-| vte-0.14.1 | Apache-2.0 OR MIT | yes |
-| vte-0.15.0 | Apache-2.0 OR MIT | yes |
-| wait-timeout-0.2.1 | MIT OR Apache-2.0 | no (stub) |
-| walkdir-2.5.0 | Unlicense OR MIT | yes |
-| wasi-0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wasip2-1.0.1+wasi-0.2.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wasip3-0.4.0+wasi-0.3.0-rc-2026-01-06 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wasm-bindgen-0.2.105 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-futures-0.4.55 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-macro-0.2.105 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-macro-support-0.2.105 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-shared-0.2.105 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-test-0.3.55 | MIT OR Apache-2.0 | no (stub) |
-| wasm-bindgen-test-macro-0.3.55 | MIT OR Apache-2.0 | no (stub) |
-| wasm-encoder-0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wasm-metadata-0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wasmparser-0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| web-sys-0.3.82 | MIT OR Apache-2.0 | no (stub) |
-| web-time-1.1.0 | MIT OR Apache-2.0 | no (stub) |
-| which-8.0.2 | MIT | yes |
-| wild-2.2.1 | Apache-2.0 OR MIT | yes |
-| winapi-0.3.9 | MIT OR Apache-2.0 | no (stub) |
-| winapi-i686-pc-windows-gnu-0.4.0 | MIT OR Apache-2.0 | no (stub) |
-| winapi-util-0.1.11 | Unlicense OR MIT | no (stub) |
-| winapi-x86_64-pc-windows-gnu-0.4.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_aarch64_gnullvm-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_aarch64_gnullvm-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_aarch64_msvc-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_aarch64_msvc-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-core-0.62.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_gnu-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_gnu-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_gnullvm-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_gnullvm-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_msvc-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_i686_msvc-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-implement-0.60.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-interface-0.59.1 | MIT OR Apache-2.0 | no (stub) |
-| windows-link-0.1.3 | MIT OR Apache-2.0 | no (stub) |
-| windows-link-0.2.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-result-0.4.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-strings-0.5.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-sys-0.52.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-sys-0.59.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-sys-0.60.2 | MIT OR Apache-2.0 | no (stub) |
-| windows-sys-0.61.0 | MIT OR Apache-2.0 | no (stub) |
-| windows-targets-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows-targets-0.53.3 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_gnu-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_gnu-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_gnullvm-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_gnullvm-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_msvc-0.52.6 | MIT OR Apache-2.0 | no (stub) |
-| windows_x86_64_msvc-0.53.0 | MIT OR Apache-2.0 | no (stub) |
-| winnow-0.7.13 | MIT | yes |
-| winnow-1.0.0 | MIT | yes |
-| wit-bindgen-0.46.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-bindgen-0.51.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-bindgen-core-0.51.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-bindgen-rust-0.51.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-bindgen-rust-macro-0.51.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-component-0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| wit-parser-0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | no (stub) |
-| writeable-0.6.2 | Unicode-3.0 | yes |
-| wyz-0.5.1 | MIT | yes |
-| yansi-1.0.1 | MIT OR Apache-2.0 | no (stub) |
-| yoke-0.8.2 | Unicode-3.0 | yes |
-| yoke-derive-0.8.2 | Unicode-3.0 | yes |
-| zerocopy-0.8.27 | BSD-2-Clause OR Apache-2.0 OR MIT | yes |
-| zerocopy-derive-0.8.27 | BSD-2-Clause OR Apache-2.0 OR MIT | no (stub) |
-| zerofrom-0.1.6 | Unicode-3.0 | yes |
-| zerofrom-derive-0.1.6 | Unicode-3.0 | yes |
-| zerotrie-0.2.4 | Unicode-3.0 | yes |
-| zerovec-0.11.6 | Unicode-3.0 | yes |
-| zerovec-derive-0.11.3 | Unicode-3.0 | yes |
-| zip-0.6.6 | MIT | yes |
-| zmij-1.0.10 | MIT | yes |
-| zstd-0.11.2+zstd.1.5.2 | MIT | yes |
-| zstd-safe-5.0.2+zstd.1.5.2 | MIT OR Apache-2.0 | yes |
-| zstd-sys-2.0.16+zstd.1.5.7 | MIT OR Apache-2.0 | yes |
 
 </details>
 

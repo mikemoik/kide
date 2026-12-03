@@ -2,19 +2,21 @@
 
 kide without installing anything on the host except podman.
 `Containerfile.kide` builds the image on top of a base image (`BASE` in
-`podman/base.conf`, default Rocky Linux 9, RHEL9-compatible): kide built into
-`/opt/kide` by `build-ide.sh` in a build stage, as on a normal install (the
-Rust and Go toolchains stay in that stage), and the RHEL packages kide itself
-uses (python3, git, file, clangd/clang-format/clang-tidy, gdb, lldb). fish is
-the shell.
+`podman/base.conf`, default `ubuntu:noble`, Ubuntu 24.04; this is branch
+`os/ubu244`): kide built into `/opt/kide` by `build-ide.sh` in a build stage,
+as on a normal install (the Rust 1.91 and Go 1.26 toolchains from
+noble-updates stay in that stage), ruff + ty from the pip repo
+(`install-pytools.sh`, same stage), and the Ubuntu packages kide itself uses
+(python3, python3-debugpy, git, openssh-client, file, clangd/clang-format/clang-tidy, gdb,
+lldb, tmux, fd-find, ripgrep, bat, shfmt; main + universe). fish is the
+shell.
 
-On the plain base it is the IDE alone. On top of **ibn-dev**, the RHEL9 build
-environment from the separate ibn-dev repo (compilers, RHEL libraries, and
-CMake 4, onnxruntime, ACE+TAO, OpenDDS and GDAL built by its `build-dist.sh`),
-it is the complete environment; see [On top of ibn-dev](#on-top-of-ibn-dev).
-The Containerfile only adds to its base, so it works on either.
-
-Not UBI9: UBI lacks packages the EPEL ones depend on.
+On the plain base it is the IDE alone. On top of **ibn-dev**, the Ubuntu
+build environment from the separate ibn-dev repo (branch `os/ubu244`:
+compilers, Ubuntu libraries, and CMake 4, onnxruntime, ACE+TAO and OpenDDS
+built by its `build-dist.sh`), it is the complete environment; see
+[On top of ibn-dev](#on-top-of-ibn-dev). The Containerfile only adds to its
+base, so it works on either.
 
 ## Build
 
@@ -25,16 +27,20 @@ tarball or a git checkout, run it in the repo's top directory (where
 
     tar -xzf kide-main.tar.gz
     cd kide-main
+    cp /etc/apt/sources.list.d/*.list podman/conf/apt/   # the box's apt lists (not on top of ibn-dev)
     podman build --build-arg-file podman/base.conf -t kide -f podman/Containerfile.kide .
 
-Without a checkout, straight from GitHub (no curl needed):
-
-    podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
+apt installs only from the lists in `podman/conf/apt/` (git-ignored; main +
+universe incl. noble-updates; the standard `archive.ubuntu.com` mirrors are
+never used: [conf/apt/README.md](conf/apt/README.md)), so there is no build
+straight from a git URL on the plain base. On top of ibn-dev the lists are
+optional: its image already has them.
 
 The build stage has two layers, each reused until its inputs change:
 
 1. IDE compile: nvim, parsers, tools (`build-ide.sh`, from `vendor/`,
-   `manifest/`, `scripts/`; ~5 min)
+   `manifest/`, `scripts/`; ~5 min), then ruff + ty (`install-pytools.sh`,
+   from the pip repo)
 2. config: `config/`, `yazi/`, `fish/` (`build-ide.sh --no-build`; seconds)
 
 A config change rebuilds only layer 2, and an IDE or vendor change rebuilds both.
@@ -60,37 +66,47 @@ shell.
 
 ### Another base image
 
-The Containerfile names no base image and sets up no repos itself;
+The Containerfile names no base image and sets up no apt sources itself;
 `podman/base.conf` and the files in its `CONF_DIR` do, and only they change
-for another base (e.g. a company RHEL9 image with its own dnf repos):
+for another base (e.g. a company Ubuntu 24.04 image with its own mirror).
+`podman/apt-setup.sh` applies them, as root, at the start of both stages
+(the same setup as ibn-dev's Containerfile; on top of ibn-dev a second time,
+which changes nothing):
 
 - `podman/base.conf`: `BASE=<image>`, the base of both stages, read with
-  `--build-arg-file` (podman ≥ 4.7). Default: `docker.io/rockylinux/rockylinux:9`.
+  `--build-arg-file` (podman ≥ 4.7). Default: `docker.io/library/ubuntu:noble`.
   Without the file, `--build-arg BASE=<image>`; with neither, the build stops
-  (no default).
+  (no default). The container's Ubuntu must not be newer than the prod
+  host's.
 - `CONF_DIR` in `podman/base.conf` (default `podman/conf`, relative to the
-  repo root; it has to be inside the build context): `repos.sh` (below) and
-  `ubi.repo` to `/etc/yum.repos.d/` (every stage, before any `dnf install`;
-  the repo has an empty one, replace it with the real one on prod).
-- `$CONF_DIR/repos.sh` (`podman/conf/repos.sh`): runs as root in every stage
-  before any `dnf install` (on top of ibn-dev a second time, which changes
-  nothing). Default: enables CRB and EPEL (Rocky's stand-in for the target
-  repos). Replace it with whatever the base needs so dnf finds every package
-  the Containerfile installs (e.g. copying `.repo` files into
-  `/etc/yum.repos.d/`), or with an empty script if the base is ready as is.
+  repo root; it has to be inside the build context), copied into both stages:
+  - `apt/*.list` → `/etc/apt/sources.list.d/`, replacing the base image's
+    sources (`ubuntu.sources` and `sources.list` are removed). Git-ignored:
+    the prod host's lists, copied in after checkout. None there: the base
+    must bring its own lists (ibn-dev does), otherwise the build stops.
+  - `repos.sh`: runs after the lists and the proxy are in place, before any
+    `apt-get install`. Default: checks that universe is enabled. Replace it
+    with whatever else the base needs (e.g. a signing key).
+- `PROXY` in `podman/base.conf`: the proxy apt (`/etc/apt/apt.conf.d/90ibn-dev-proxy`,
+  the same file as ibn-dev's) and pip use at build time. Empty: none.
+- `PIP_INDEX_URL` in `podman/base.conf`: the pip repo ruff + ty come from,
+  used only when the base has no `/etc/pip.conf` (on top of ibn-dev its
+  pip.conf, with the company repo and certificate, applies).
+- apt runs its downloads as root (`APT::Sandbox::User root`): user `_apt`'s
+  gid 65534 is not mapped under rootless podman with a small subgid range.
 - `IBNDEV_USER`, `IBNDEV_UID`, `IBNDEV_GID` in `podman/base.conf` (default
   `default`, 1001, 1001): the user the image runs as. Every step that
   installs or writes system files runs as root (`USER root` at the start of
   every stage, also when the base image defaults to another user); the last
   step switches to `IBNDEV_USER`. A base image that already has that user
-  (e.g. `default` in Red Hat's application images, or ibn-dev) keeps it; set
+  (e.g. ibn-dev's) keeps it; set
   `IBNDEV_UID`/`IBNDEV_GID` to its uid/gid then (`podman run --rm <base> id default`).
   Otherwise it is created with them. The run commands below map you to it
   with `--userns=keep-id:uid=<IBNDEV_UID>,gid=<IBNDEV_GID>`: change the numbers
   there too if you change them here.
 
-The `dnf install` steps need those repos; `build-ide.sh` itself never touches
-the network. The build context is what git tracks (`.containerignore` leaves
+The `apt-get install` steps need those sources and `install-pytools.sh` the
+pip repo; `build-ide.sh` itself never touches the network. The build context is what git tracks (`.containerignore` leaves
 out `.git` and `vendor.staging`).
 
 ## Run
@@ -120,12 +136,13 @@ By hand (`start.sh` also adds `-e TERM -e SSH_CONNECTION`):
 - `--http-proxy=false`: podman would otherwise copy the host's proxy
   variables (`http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`,
   `ftp_proxy`, `no_proxy`, …) into the container; kide runs without them. The
-  build (`podman build`) still gets them, so dnf and pip can use the proxy.
+  build (`podman build`) still gets them, so apt and pip can use the proxy
+  (or `PROXY` in `podman/base.conf`).
   As a fallback, the shells' hook loader unsets them too.
 - `-v "$HOME/workspace:/workspace:Z"`: your `~/workspace` on the host (create it once: `mkdir -p ~/workspace`),
   mounted on `/workspace`, the container's working directory: kide and fish
   start there, whatever directory you start from. `:Z` relabels it for SELinux
-  (needed on RHEL). A file argument is relative to it (e.g.
+  (ignored where SELinux is off, as on Ubuntu). A file argument is relative to it (e.g.
   `kide myproject/src/main.py`). The shells' hooks are in
   `~/workspace/.container/` ([Shell hooks](#shell-hooks-workspacecontainer)).
   Likewise tmux reads
@@ -142,7 +159,8 @@ By hand (`start.sh` also adds `-e TERM -e SSH_CONNECTION`):
   the project and the files it writes stay yours (podman 4.3 or newer).
   Without it, the project is owned by root inside and `default` cannot write
   it.
-- Root inside for a one-off (e.g. `dnf install` to try a package): add
+- Root inside for a one-off (e.g. `apt-get update && apt-get install` to try
+  a package): add
   `--user root` and leave out `--userns=…`; root then is you on the host.
   Not kept: the next container starts from the image again.
 - git trusts every repo in the container (`safe.directory = *` in
@@ -266,8 +284,8 @@ with podman instead of docker. Not tested yet.
    }
    ```
 
-- `Z` in `workspaceMount` relabels the project for SELinux (needed on RHEL),
-  like `:Z` in `podman run`.
+- `Z` in `workspaceMount` relabels the project for SELinux (ignored without
+  SELinux), like `:Z` in `podman run`.
 - `--userns=keep-id:…` maps your host user to `default` (as in
   `podman run`), so files VS Code writes into the project stay yours.
 - VS Code replaces the image's entrypoint (`kide`) with its own command
@@ -281,8 +299,13 @@ with podman instead of docker. Not tested yet.
   `~/notes`) are not.
 - No clipboard tool in the image (no X/Wayland socket): copying out of kide
   only works where Neovim falls back to OSC 52 and the terminal allows it.
-- C/C++ builds and debugging run inside the container with RHEL9's compilers,
-  not the host's.
-- tmux is RHEL's package, fd (`fd-find`), rg (`ripgrep`) and `bat` are EPEL's;
-  everything else of kide's tools is built from source by `build-ide.sh`.
+- C/C++ builds and debugging run inside the container with Ubuntu's
+  compilers (gcc 13, LLVM 18), not the host's.
+- From Ubuntu packages: tmux, fd (`fd-find`, `fdfind`), rg (`ripgrep`), `bat`
+  (`batcat`), shfmt, debugpy (`python3-debugpy`), the C/C++ tools;
+  `build-ide.sh` links `fd`, `bat` and `lldb-dap` (Ubuntu's `lldb-dap-18`)
+  into `/opt/kide/bin` under their upstream names. ruff + ty come from the pip
+  repo (`manifest/pip-tools.txt`). Everything else of kide's tools (nvim,
+  fish, yazi, lazygit, fzf, neocmakelsp) is built from source by
+  `build-ide.sh`.
 - Updating: pull/checkout the new version and build the image again.

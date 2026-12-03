@@ -1,19 +1,19 @@
-# kide in a RHEL9-compatible container — no install on the host, only podman.
-# The IDE only (nvim, yazi, fish, lazygit, …, built by build-ide.sh into
-# /opt/kide) on top of BASE. The build environment (compilers, RHEL libraries,
-# build-dist.sh) is the image ibn-dev from the separate ibn-dev repo; kide
-# with it is kide built on top of ibn-dev (ibn-dev built first, in its repo):
+# kide in an Ubuntu 24.04 (noble) container — no install on the host, only
+# podman. The IDE only (nvim, yazi, fish, lazygit, …, built by build-ide.sh
+# into /opt/kide) on top of BASE. The build environment (compilers, Ubuntu
+# libraries, build-dist.sh) is the image ibn-dev from the separate ibn-dev repo
+# (branch os/ubu244); kide with it is kide built on top of ibn-dev (ibn-dev
+# built first, in its repo):
 #   podman build --build-arg-file podman/base.conf --build-arg BASE=localhost/ibn-dev -t kide -f podman/Containerfile.kide .
-# With base.conf's BASE alone (plain Rocky Linux 9) it is the IDE without the
+# With base.conf's BASE alone (plain Ubuntu noble) it is the IDE without the
 # build environment. Every step here may run on a base that already has it.
 # The base image and its repo setup are not in this file: podman/base.conf
-# (BASE=…, default Rocky Linux 9; CONF_DIR=…, default podman/conf with
-# repos.sh (default: CRB + EPEL, standing in for the RHEL9 target's own dnf
-# repos), ubi.repo; IBNDEV_USER/IBNDEV_UID/IBNDEV_GID, the
-# user the image runs as). Replace those for another base; this file stays as
-# it is.
-# Without a checkout, straight from GitHub (the default base, no arg file):
-#   podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
+# (BASE=…, default ubuntu:noble; CONF_DIR=…, default podman/conf with apt/
+# (the prod host's apt lists, *.list, git-ignored; not needed on top of
+# ibn-dev, which has them) and repos.sh (checks that universe is enabled);
+# IBNDEV_USER/IBNDEV_UID/IBNDEV_GID, the user the image runs as; PROXY, the
+# apt and pip proxy; PIP_INDEX_URL, the pip repo ruff and ty come from).
+# Replace those for another base; this file stays as it is.
 # Every step that installs or writes system files runs as root (USER root, also
 # when the base image defaults to another user); the image runs as IBNDEV_USER.
 # Start it with podman/start.sh [FILE…], which runs rootless podman,
@@ -24,18 +24,26 @@
 # See podman/README.md.
 
 ARG BASE
-# CONF_DIR (podman/base.conf): repos.sh, ubi.repo, …
+# CONF_DIR (podman/base.conf): apt/*.list, repos.sh
 ARG CONF_DIR
 
-# --- build: the RHEL9 toolchain + build-ide.sh -------------------------------
+# --- build: the toolchain + build-ide.sh -------------------------------------
+# Ubuntu's toolchain, all from apt (main + universe): gcc, make, cmake, python3,
+# Rust 1.91 (rustc-1.91 + cargo-1.91, noble-updates; noble's default rustc is
+# 1.75, too old) and Go 1.26 (golang-1.26-go, noble-updates; the default is
+# 1.22). Both versioned packages install to /usr/lib/{rust,go}-<version>/bin,
+# which build-ide.sh puts first on PATH. python3-pip for ruff + ty (below).
 FROM $BASE AS build
 USER root
 ARG CONF_DIR
-COPY $CONF_DIR/ubi.repo /etc/yum.repos.d/ubi.repo
-COPY $CONF_DIR/repos.sh /tmp/repos.sh
-RUN /tmp/repos.sh && dnf -y install gcc make cmake python3 rust-toolset golang findutils diffutils \
-        git-core file gcc-c++ clang-tools-extra gdb lldb \
-    && dnf clean all
+ARG PROXY
+COPY $CONF_DIR /tmp/conf
+COPY podman/apt-setup.sh /tmp/apt-setup.sh
+RUN set -e; /tmp/apt-setup.sh; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates gcc g++ make cmake python3 python3-pip \
+        rustc-1.91 cargo-1.91 golang-1.26-go git file findutils diffutils; \
+    rm -rf /var/lib/apt/lists/*
 # Two layers, so that a change rebuilds only what depends on it.
 # 1. IDE compile: nvim, parsers, tools (build-ide.sh from vendor/, manifest/,
 #    scripts/). Reused until one of them changes.
@@ -45,30 +53,49 @@ COPY manifest /src/manifest
 COPY scripts /src/scripts
 COPY vendor /src/vendor
 RUN mkdir -p /src/config /src/yazi /src/fish && /src/build-ide.sh /opt/kide
+# ruff + ty (Python linter/formatter + type checker, LSP): install-pytools.sh
+# from the pip repo (/etc/pip.conf on top of ibn-dev: PIP_INDEX_URL, its
+# certificate, PROXY; on the plain base PIP_INDEX_URL and PROXY from
+# podman/base.conf), not built: their sources need Rust 1.92, noble has 1.91.
+# Versions pinned in manifest/pip-tools.txt.
+ARG PIP_INDEX_URL
+COPY install-pytools.sh /src/
+RUN set -e; \
+    if [ -n "${PROXY:-}" ]; then set -- --proxy "$PROXY"; else set --; fi; \
+    if [ -n "${PIP_INDEX_URL:-}" ] && [ ! -f /etc/pip.conf ]; then set -- "$@" --index-url "$PIP_INDEX_URL"; fi; \
+    /src/install-pytools.sh /opt/kide "$@"
 # 2. config: nvim, yazi and fish config, plugins, launcher (build-ide.sh --no-build)
 COPY config /src/config
 COPY yazi /src/yazi
 COPY fish /src/fish
 RUN /src/build-ide.sh --no-build /opt/kide
 
-# --- runtime: kide + the RHEL packages it uses, no Rust/Go toolchain ---------
+# --- runtime: kide + the Ubuntu packages it uses, no Rust/Go toolchain -------
 FROM $BASE
 # Everything up to the USER line at the end runs as root.
 USER root
-# python3 (kide-python, debugpy), git (gitsigns, lazygit), file (yazi), the
-# C/C++ tools kide uses from RHEL (clangd/clang-format/clang-tidy, gdb,
-# lldb-dap), tmux, fd-find + ripgrep + bat from EPEL (fd: snacks file pickers;
-# rg: grepprg, snacks grep pickers; bat: syntax-highlighted cat), shadow-utils (useradd/usermod) for
-# IBNDEV_USER below, perl + bsdtar for install-texlive.sh (TeX Live's
+# python3 (kide-python), python3-debugpy (nvim-dap; Ubuntu's, 1.8.0), git
+# (gitsigns, lazygit), openssh-client (git over SSH with the agent start.sh
+# passes in; only a recommend of git, which --no-install-recommends skips), file (yazi), the C/C++ tools kide uses from Ubuntu
+# (clangd/clang-format/clang-tidy, gdb, lldb with lldb-dap-18), tmux,
+# fd-find + ripgrep + bat (fd: snacks file pickers; rg: grepprg, snacks grep
+# pickers; bat: syntax-highlighted cat), shfmt (Ubuntu's 3.8: conform),
+# passwd (useradd/usermod) for IBNDEV_USER below, perl + libarchive-tools (bsdtar) for install-texlive.sh (TeX Live's
 # installer and tools are perl; bsdtar unpacks its ISO without a mount).
+# Ubuntu renames three commands (fd is fdfind, bat is batcat, lldb-dap is
+# lldb-dap-18): build-ide.sh links the upstream names into /opt/kide/bin.
 ARG CONF_DIR
-COPY $CONF_DIR/ubi.repo /etc/yum.repos.d/ubi.repo
-COPY $CONF_DIR/repos.sh /tmp/repos.sh
-RUN /tmp/repos.sh && dnf -y install python3 git-core file findutils diffutils shadow-utils \
-        clang-tools-extra gdb lldb tmux fd-find ripgrep bat perl bsdtar \
-    && dnf clean all
+ARG PROXY
+COPY $CONF_DIR /tmp/conf
+COPY podman/apt-setup.sh /tmp/apt-setup.sh
+RUN set -e; /tmp/apt-setup.sh; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates python3 python3-debugpy git openssh-client file findutils diffutils passwd \
+        clangd clang-format clang-tidy gdb lldb tmux fd-find ripgrep bat shfmt \
+        perl libarchive-tools; \
+    rm -rf /var/lib/apt/lists/* /tmp/conf /tmp/apt-setup.sh
 COPY --from=build /opt/kide /opt/kide
-# TeX Live is not in the image (RHEL9's is too old): install-texlive.sh, run
+# TeX Live is not in the image (the current one, not noble's 2023): install-texlive.sh, run
 # once in the container, installs the current one from its ISO in the mounted
 # workspace (/workspace/dist/texlive*.iso) into /workspace/opt/texlive.
 COPY install-texlive.sh /usr/local/bin/install-texlive.sh
@@ -78,7 +105,7 @@ COPY install-texlive.sh /usr/local/bin/install-texlive.sh
 # mounts ~/.gitconfig) still overrides it.
 RUN git config --system --replace-all safe.directory '*' \
     && git config --system include.path /workspace/.container/.gitconfig
-# tmux (RHEL's) reads /etc/tmux.conf first: mouse on, so a click
+# tmux reads /etc/tmux.conf first: mouse on, so a click
 # selects a pane, dragging a border resizes, the wheel scrolls. set-clipboard
 # on: OSC 52 from programs (yazi cc, kide yanks) and tmux's own copies reach
 # the terminal's clipboard (Windows Terminal; PuTTY ignores it). Last, your own

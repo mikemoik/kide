@@ -2,7 +2,7 @@
 # install-texlive.sh [SOURCE] — install the current TeX Live into the
 # workspace: /workspace/opt/texlive (host: ~/workspace/opt/texlive). Run it
 # once in the kide container, after the image is built; TeX Live is not part
-# of the image, and RHEL9's texlive packages (2020) are too old.
+# of the image, and noble's texlive packages (2023) are too old.
 #
 # No internet needed: SOURCE is the TeX Live ISO, which you download on a
 # connected machine and put into the workspace yourself (~7 GB):
@@ -44,7 +44,7 @@ Download https://mirror.ctan.org/systems/texlive/Images/texlive.iso on a
 connected machine, put it there, or pass the ISO or directory as argument."
 fi
 [ -e "$src" ] || die "$src: not found"
-command -v perl >/dev/null || die "perl not found (dnf install perl)"
+command -v perl >/dev/null || die "perl not found (apt-get install perl)"
 if [ -e "$prefix" ] && [ -n "$(ls -A "$prefix")" ]; then
     die "$prefix exists and is not empty; remove it first to reinstall"
 fi
@@ -62,7 +62,7 @@ trap cleanup EXIT
 if [ -d "$src" ]; then
     inst=$(readlink -f "$src")
 else
-    command -v bsdtar >/dev/null || die "bsdtar not found (dnf install bsdtar); or unpack the ISO yourself and pass the directory"
+    command -v bsdtar >/dev/null || die "bsdtar not found (apt-get install libarchive-tools); or unpack the ISO yourself and pass the directory"
     tmp=$(mktemp -d "$(dirname "$prefix")/.texlive-iso.XXXXXX")
     echo "unpacking $src to $tmp …"
     bsdtar -xf "$src" -C "$tmp"
