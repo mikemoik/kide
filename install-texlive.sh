@@ -2,7 +2,7 @@
 # install-texlive.sh [SOURCE] — install the current TeX Live into the
 # workspace: /workspace/opt/texlive (host: ~/workspace/opt/texlive). Run it
 # once in the kide container, after the image is built; TeX Live is not part
-# of the image, and RHEL9's texlive packages (2020) are too old.
+# of the image, and RHEL10's texlive packages (2024) are too old.
 #
 # No internet needed: SOURCE is the TeX Live ISO, which you download on a
 # connected machine and put into the workspace yourself (~7 GB):

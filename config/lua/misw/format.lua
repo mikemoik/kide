@@ -1,5 +1,5 @@
 -- Formatting: conform.nvim, format on save (toggle <leader>uf / <leader>uF).
--- shfmt (sh), fish_indent (fish), clang-format (c/cpp, from RHEL9);
+-- shfmt (sh), fish_indent (fish), clang-format (c/cpp, from RHEL10);
 -- everything else falls back to the LSP formatter (ruff for Python,
 -- neocmakelsp for CMake). No Lua formatter is bundled.
 local util = require("misw.util")

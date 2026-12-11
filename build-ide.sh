@@ -7,7 +7,7 @@
 # --no-build: refresh an existing install's plugins, nvim + yazi config,
 # launcher and bashrc only; nvim, the parsers and the tools are not rebuilt.
 #
-# Needs only the RHEL9 toolchain: gcc, make, cmake, python3, rust-toolset
+# Needs only the RHEL10 toolchain: gcc, make, cmake, python3, rust-toolset
 # (cargo), golang. The repo itself is never written to (it can be mounted
 # read-only); intermediate files go to $KIDE_BUILD_DIR (default:
 # $TMPDIR/kide-build).

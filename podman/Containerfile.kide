@@ -1,19 +1,19 @@
-# kide in a RHEL9-compatible container — no install on the host, only podman.
+# kide in a RHEL10-compatible container — no install on the host, only podman.
 # The IDE only (nvim, yazi, fish, lazygit, …, built by build-ide.sh into
 # /opt/kide) on top of BASE. The build environment (compilers, RHEL libraries,
 # build-dist.sh) is the image ibn-dev from the separate ibn-dev repo; kide
 # with it is kide built on top of ibn-dev (ibn-dev built first, in its repo):
 #   podman build --build-arg-file podman/base.conf --build-arg BASE=localhost/ibn-dev -t kide -f podman/Containerfile.kide .
-# With base.conf's BASE alone (plain Rocky Linux 9) it is the IDE without the
+# With base.conf's BASE alone (plain Rocky Linux 10) it is the IDE without the
 # build environment. Every step here may run on a base that already has it.
 # The base image and its repo setup are not in this file: podman/base.conf
-# (BASE=…, default Rocky Linux 9; CONF_DIR=…, default podman/conf with
-# repos.sh (default: CRB + EPEL, standing in for the RHEL9 target's own dnf
+# (BASE=…, default Rocky Linux 10; CONF_DIR=…, default podman/conf with
+# repos.sh (default: EPEL only, no CRB, standing in for the RHEL10 target's own dnf
 # repos), ubi.repo; IBNDEV_USER/IBNDEV_UID/IBNDEV_GID, the
 # user the image runs as). Replace those for another base; this file stays as
 # it is.
 # Without a checkout, straight from GitHub (the default base, no arg file):
-#   podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
+#   podman build --build-arg BASE=docker.io/rockylinux/rockylinux:10 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
 # Every step that installs or writes system files runs as root (USER root, also
 # when the base image defaults to another user); the image runs as IBNDEV_USER.
 # Start it with podman/start.sh [FILE…], which runs rootless podman,
@@ -27,7 +27,7 @@ ARG BASE
 # CONF_DIR (podman/base.conf): repos.sh, ubi.repo, …
 ARG CONF_DIR
 
-# --- build: the RHEL9 toolchain + build-ide.sh -------------------------------
+# --- build: the RHEL10 toolchain + build-ide.sh -------------------------------
 FROM $BASE AS build
 USER root
 ARG CONF_DIR
@@ -68,7 +68,7 @@ RUN /tmp/repos.sh && dnf -y install python3 git-core file findutils diffutils sh
         clang-tools-extra gdb lldb tmux fd-find ripgrep bat perl bsdtar \
     && dnf clean all
 COPY --from=build /opt/kide /opt/kide
-# TeX Live is not in the image (RHEL9's is too old): install-texlive.sh, run
+# TeX Live is not in the image (RHEL10's is too old): install-texlive.sh, run
 # once in the container, installs the current one from its ISO in the mounted
 # workspace (/workspace/dist/texlive*.iso) into /workspace/opt/texlive.
 COPY install-texlive.sh /usr/local/bin/install-texlive.sh

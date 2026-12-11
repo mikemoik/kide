@@ -1,7 +1,7 @@
 # kide
 
 kreatos Neovim setup, packaged to build **offline from source** on
-RHEL9. Everything the build needs is in this repo; the build never touches the
+RHEL10. Everything the build needs is in this repo; the build never touches the
 network, and `vendor/` holds no binaries and no upstream `.git*` files (checked by
 `scripts/check-sources.py`; the root `.gitignore` is the only one).
 
@@ -10,7 +10,7 @@ onnxruntime, ACE+TAO, OpenDDS, GDAL) is a separate repo, **ibn-dev**: a
 podman image the kide image can be built on top of
 ([In a podman container](#in-a-podman-container)).
 
-## Install (on the RHEL9 box)
+## Install (on the RHEL10 box)
 
 The repo is hosted on GitLab as `kreatos/kide`. One call does
 everything:
@@ -74,7 +74,7 @@ Arguments the same way, e.g. config-only update:
 
 ### Offline install from the tarball
 
-For a RHEL9 box without internet. The build itself never needs the network;
+For a RHEL10 box without internet. The build itself never needs the network;
 only the repo tarball has to get there, and the RHEL packages have to come
 from somewhere.
 
@@ -87,10 +87,10 @@ from somewhere.
    *Releases*), checked with the `.sha256` next to it
    (`sha256sum -c kide-<version>.tar.gz.sha256`); it unpacks to `kide-<version>/`.
 
-2. Copy it to the RHEL9 box (USB stick, `scp`, …).
+2. Copy it to the RHEL10 box (USB stick, `scp`, …).
 3. RHEL packages: `install.sh` installs the missing ones with `dnf`, which
    needs a reachable repo — on an offline box the company mirror/Satellite or
-   a local repo from the RHEL9 DVD ISO. If none is reachable, get them
+   a local repo from the RHEL10 DVD ISO. If none is reachable, get them
    installed beforehand: `install.sh` only calls `dnf` for packages that are
    missing, and stops if `dnf` fails. The full list:
 
@@ -118,7 +118,7 @@ Updating offline: bring over a new tarball, unpack it, and run `./install.sh`
 
 No install on the host at all, only podman. The image
 (`podman/Containerfile.kide`) is built on top of a base image (default Rocky
-Linux 9, RHEL9-compatible; UBI9 lacks what the EPEL packages need): the IDE
+Linux 9, RHEL10-compatible; UBI10 lacks what the EPEL packages need): the IDE
 in `/opt/kide` and the few RHEL packages it uses, with fish. Built on top of
 **ibn-dev** (the build environment, separate repo:
 `--build-arg BASE=localhost/ibn-dev`), it is the complete environment;
@@ -150,7 +150,7 @@ Two ways to give it the repo:
 - **Straight from GitLab** (no tarball, no checkout; podman clones the repo
   itself; public project only):
 
-      podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://gitlab.com/kreatos/kide.git
+      podman build --build-arg BASE=docker.io/rockylinux/rockylinux:10 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://gitlab.com/kreatos/kide.git
 
   (the arg file is local, so the base image is given directly)
 
@@ -223,7 +223,7 @@ a file:
 
 ### Remote: kide over SSH from Windows (PuTTY)
 
-kide runs on the RHEL9 box (in the podman container, or a normal install);
+kide runs on the RHEL10 box (in the podman container, or a normal install);
 PuTTY on Windows is only the terminal. Nothing is installed on Windows except
 PuTTY (0.71 or newer, for 24-bit colour) and a font.
 
@@ -362,7 +362,7 @@ SSH shell dies with it, and so does `tmux`. Two things fix that:
   mode, so no tmux is needed. (kide bundles tmux, but a tmux server inside a
   container started from the SSH shell dies with it as well.)
 
-Needs podman 4.4 or newer for Quadlet (RHEL 9.2+; check `podman --version`)
+Needs podman 4.4 or newer for Quadlet (RHEL10 ships podman 5; check `podman --version`)
 and the `kide` image built as **the same user** that runs it (rootless images
 belong to the user who built them).
 
@@ -453,7 +453,7 @@ Maintenance:
 
 ### C/C++ development
 
-RHEL9 ships the heavy C/C++ tools itself, so they are **not** bundled; kide
+RHEL10 ships the heavy C/C++ tools itself, so they are **not** bundled; kide
 uses them when installed (and skips them otherwise). `install.sh` installs
 them: `gcc-c++ clang-tools-extra gdb lldb`.
 
@@ -602,7 +602,7 @@ From packages, not built by kide (`install.sh` / the image install them):
 
 ### TeX Live (LaTeX)
 
-Not in the image: RHEL9's `texlive` packages are TeX Live 2020. In the
+Not in the image: RHEL10's `texlive` packages are TeX Live 2024. In the
 container, `install-texlive.sh` installs the current TeX Live into the
 workspace, `/workspace/opt/texlive` (host: `~/workspace/opt/texlive`), once,
 after the image is built. It needs no internet, only the TeX Live ISO, which
@@ -825,10 +825,10 @@ even in CRB), so every crate the build needs is in `vendor/crates` as source.
 
 | Step | Content | State |
 |---|---|---|
-| 1 | Neovim + plugins + parsers | done, passes in UBI9 offline |
+| 1 | Neovim + plugins + parsers | done, passes in UBI10 offline |
 | 2 | lua-language-server, stylua | built and tested, then dropped: no Lua development on the target |
-| 3 | ruff + ty 0.15.11 (newest tag that builds with Rust 1.92) | done, passes in UBI9 offline |
-| 4 | shfmt 3.13.1, debugpy 1.8.21 (last release for Python 3.9) | done, passes in UBI9 offline |
+| 3 | ruff + ty 0.15.11 (newest tag that builds with Rust 1.92) | done, passes in UBI10 offline |
+| 4 | shfmt 3.13.1, debugpy 1.8.21 (last release for Python 3.9) | done, passes in UBI10 offline |
 | C++ | parsers, neocmakelsp 0.11.0 (newest that builds with Rust 1.92), clangd_extensions, cmake-tools, neotest-gtest, neogen; config for RHEL's clangd/clang-format/gdb/lldb-dap | task 123 |
 | tools | fzf 0.74.4, lazygit 0.65.1, yazi 26.1.22 (newest that builds with Rust 1.92; later ones need 1.95) | in progress |
 | libs | moved to the ibn-dev repo (build environment) | task 126 |
@@ -850,7 +850,7 @@ the notes and assets of the existing release.
 1. Edit `manifest/` (Neovim tag, plugin commits, parser list).
 2. `scripts/vendor-update.sh` — the only step that downloads; needs curl, tar,
    sha256sum, git, cargo, Python >= 3.11, an nvim to resolve the parser list,
-   and Go (if not installed, RHEL's Go runs in a UBI9 container via docker).
+   and Go (if not installed, RHEL's Go runs in a UBI10 container via docker).
 3. Review `git status` / `VERSIONS` and the regenerated "Third-party
    software" section below (a new component with an unrecognised license
    stops the vendor run until it is added to `manifest/licenses.tsv`), commit.

@@ -2,19 +2,19 @@
 
 kide without installing anything on the host except podman.
 `Containerfile.kide` builds the image on top of a base image (`BASE` in
-`podman/base.conf`, default Rocky Linux 9, RHEL9-compatible): kide built into
+`podman/base.conf`, default Rocky Linux 10, RHEL10-compatible): kide built into
 `/opt/kide` by `build-ide.sh` in a build stage, as on a normal install (the
 Rust and Go toolchains stay in that stage), and the RHEL packages kide itself
 uses (python3, git, file, clangd/clang-format/clang-tidy, gdb, lldb). fish is
 the shell.
 
-On the plain base it is the IDE alone. On top of **ibn-dev**, the RHEL9 build
+On the plain base it is the IDE alone. On top of **ibn-dev**, the RHEL10 build
 environment from the separate ibn-dev repo (compilers, RHEL libraries, and
 CMake 4, onnxruntime, ACE+TAO, OpenDDS and GDAL built by its `build-dist.sh`),
 it is the complete environment; see [On top of ibn-dev](#on-top-of-ibn-dev).
 The Containerfile only adds to its base, so it works on either.
 
-Not UBI9: UBI lacks packages the EPEL ones depend on.
+Not UBI10: UBI lacks packages the EPEL ones depend on.
 
 ## Build
 
@@ -29,7 +29,7 @@ tarball or a git checkout, run it in the repo's top directory (where
 
 Without a checkout, straight from GitHub (no curl needed):
 
-    podman build --build-arg BASE=docker.io/rockylinux/rockylinux:9 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
+    podman build --build-arg BASE=docker.io/rockylinux/rockylinux:10 --build-arg CONF_DIR=podman/conf --build-arg IBNDEV_USER=default --build-arg IBNDEV_UID=1001 --build-arg IBNDEV_GID=1001 -t kide -f podman/Containerfile.kide https://github.com/kreatos/kide.git
 
 The build stage has two layers, each reused until its inputs change:
 
@@ -62,10 +62,10 @@ shell.
 
 The Containerfile names no base image and sets up no repos itself;
 `podman/base.conf` and the files in its `CONF_DIR` do, and only they change
-for another base (e.g. a company RHEL9 image with its own dnf repos):
+for another base (e.g. a company RHEL10 image with its own dnf repos):
 
 - `podman/base.conf`: `BASE=<image>`, the base of both stages, read with
-  `--build-arg-file` (podman ≥ 4.7). Default: `docker.io/rockylinux/rockylinux:9`.
+  `--build-arg-file` (podman ≥ 4.7). Default: `docker.io/rockylinux/rockylinux:10`.
   Without the file, `--build-arg BASE=<image>`; with neither, the build stops
   (no default).
 - `CONF_DIR` in `podman/base.conf` (default `podman/conf`, relative to the
@@ -74,7 +74,7 @@ for another base (e.g. a company RHEL9 image with its own dnf repos):
   the repo has an empty one, replace it with the real one on prod).
 - `$CONF_DIR/repos.sh` (`podman/conf/repos.sh`): runs as root in every stage
   before any `dnf install` (on top of ibn-dev a second time, which changes
-  nothing). Default: enables CRB and EPEL (Rocky's stand-in for the target
+  nothing). Default: enables EPEL only, CRB stays off as on the prod host (Rocky's stand-in for the target
   repos). Replace it with whatever the base needs so dnf finds every package
   the Containerfile installs (e.g. copying `.repo` files into
   `/etc/yum.repos.d/`), or with an empty script if the base is ready as is.
@@ -281,7 +281,7 @@ with podman instead of docker. Not tested yet.
   `~/notes`) are not.
 - No clipboard tool in the image (no X/Wayland socket): copying out of kide
   only works where Neovim falls back to OSC 52 and the terminal allows it.
-- C/C++ builds and debugging run inside the container with RHEL9's compilers,
+- C/C++ builds and debugging run inside the container with RHEL10's compilers,
   not the host's.
 - tmux is RHEL's package, fd (`fd-find`), rg (`ripgrep`) and `bat` are EPEL's;
   everything else of kide's tools is built from source by `build-ide.sh`.

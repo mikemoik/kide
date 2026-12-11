@@ -1,4 +1,4 @@
--- C/C++ and CMake (kide only). The tools come from RHEL9 itself:
+-- C/C++ and CMake (kide only). The tools come from RHEL10 itself:
 -- clangd, clang-format, clang-tidy (clang-tools-extra), gdb, lldb-dap (lldb).
 -- Bundled here: neocmakelsp, clangd_extensions.nvim, cmake-tools.nvim,
 -- neotest + neotest-gtest (GoogleTest), neogen (Doxygen comments) and the
@@ -27,7 +27,7 @@ function M.dap()
   local dap = require("dap")
   local configs = {}
   if vim.fn.executable("gdb") == 1 then
-    -- gdb >= 14 speaks DAP itself (RHEL9: gdb 16)
+    -- gdb >= 14 speaks DAP itself (RHEL10: gdb 17)
     dap.adapters.gdb = {
       type = "executable",
       command = "gdb",
