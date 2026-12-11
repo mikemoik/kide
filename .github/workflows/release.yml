@@ -1,16 +1,20 @@
-# GitHub Release for a pushed tag v<version> (e.g. v0.1.0), created here in CI
-# with the workflow's own token: releasing needs only `git push origin <tag>`.
+# GitHub Release of one OS branch, on request: pushing a tag <os>-v<version>
+# (e.g. ubu244-v0.1.0, rhel9-v1.0.0) releases os/<os> at that tag, created here
+# in CI with the workflow's own token: releasing needs only `git push origin
+# <tag>`. Nothing is released on plain pushes.
+# The tag must be on branch os/<os> (else the run fails). The workflow runs
+# from the tagged commit, so this file has to be on that OS branch.
 # Notes: release-notes/<tag>.md at the tagged commit; missing -> the commit
-# subjects since the previous v* tag. Assets: kide-<version>.tar.gz (git
-# archive of the tagged commit, unpacks to kide-<version>/; the offline install
-# tarball) + its .sha256. A release that already exists (tag moved) gets its
-# notes and assets replaced and is published again (deleting its tag turned it
-# into a draft).
+# subjects since the previous <os>-v* tag. Assets: kide-<os>-<version>.tar.gz
+# (git archive of the tagged commit, vendor/ included, unpacks to
+# kide-<os>-<version>/; the offline install tarball) + its .sha256.
+# A release that already exists (tag moved) gets its notes and assets replaced
+# and is published again (deleting its tag turned it into a draft).
 name: release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['*-v*']
 
 permissions:
   contents: write
@@ -27,23 +31,32 @@ jobs:
 
       - name: Create the release
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$GITHUB_REF_NAME"            # e.g. ubu244-v0.1.0
+          os="${tag%-v*}"
+          version="${tag##*-v}"
+          branch="os/$os"
+          git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null ||
+            { echo "::error::tag $tag: no branch $branch"; exit 1; }
+          git merge-base --is-ancestor "$tag" "origin/$branch" ||
+            { echo "::error::tag $tag is not on branch $branch"; exit 1; }
           notes="release-notes/$tag.md"
           if [ ! -f "$notes" ]; then
-            prev=$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)
+            prev=$(git describe --tags --abbrev=0 --match "$os-v*" "$tag^" 2>/dev/null || true)
             notes=notes.md
             {
+              echo "kide for \`$os\` (branch \`$branch\`)."
+              echo
               echo "Changes${prev:+ since $prev}:"
               git log --format='- %s (%h)' ${prev:+$prev..}"$tag"
             } > "$notes"
           fi
-          version="${tag#v}"
+          name="kide-$os-$version"
           mkdir -p out
-          git archive --format=tar.gz --prefix="kide-$version/" -o "out/kide-$version.tar.gz" "$tag"
-          (cd out && sha256sum "kide-$version.tar.gz" > "kide-$version.tar.gz.sha256")
+          git archive --format=tar.gz --prefix="$name/" -o "out/$name.tar.gz" "$tag"
+          (cd out && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "kide $version" --notes-file "$notes" --draft=false
+            gh release edit "$tag" --title "kide $os $version" --notes-file "$notes" --draft=false
             gh release upload "$tag" out/* --clobber
           else
-            gh release create "$tag" out/* --title "kide $version" --notes-file "$notes" --verify-tag
+            gh release create "$tag" out/* --title "kide $os $version" --notes-file "$notes" --verify-tag
           fi

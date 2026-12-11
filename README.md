@@ -835,13 +835,19 @@ even in CRB), so every crate the build needs is in `vendor/crates` as source.
 
 ## Releasing
 
-1. Write `release-notes/v<version>.md` (optional: without it the release lists
-   the commit subjects since the previous tag), commit, push `main`.
-2. `git tag -a v<version> -m "kide <version>"` and `git push origin v<version>`.
+This branch (`os/rhel10`) is released with tags `rhel10-v<version>`:
 
-The GitHub Action `.github/workflows/release.yml` then creates the release
-"kide <version>" with those notes and the assets `kide-<version>.tar.gz`
-(`git archive` of the tag, the offline install tarball) + `.sha256`. No
+1. Write `release-notes/rhel10-v<version>.md` (optional: without it the
+   release lists the commit subjects since the previous `rhel10-v*` tag),
+   commit, push `os/rhel10`.
+2. `git tag -a rhel10-v<version> -m "kide rhel10 <version>"` and
+   `git push origin rhel10-v<version>`.
+
+The GitHub Action `.github/workflows/release.yml` (on this branch; tags
+`<os>-v*`, the tag must be on `os/<os>`) then creates the release
+"kide rhel10 <version>" with those notes and the assets
+`kide-rhel10-<version>.tar.gz` (`git archive` of the tag, the offline install
+tarball) + `.sha256`. No
 GitHub login needed locally, only the push. Re-pushing a moved tag replaces
 the notes and assets of the existing release.
 
